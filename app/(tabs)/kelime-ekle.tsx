@@ -3,7 +3,7 @@ import { View, Text, FlatList, StyleSheet, Alert, Modal, ScrollView, TouchableOp
 import { useEffect } from 'react';
 import Checkbox from 'expo-checkbox';
 import { useFocusEffect } from 'expo-router';
-import { getWords, insertWord, updateWord, deleteWord, toggleListemdeMi } from '@/database/db';
+import { getWords, insertWord, updateWord, deleteWord, toggleListemdeMi, setWordMasteryLevel } from '@/database/db';
 import { WordType } from '@/types';
 import CustomButton from '@/components/CustomButton';
 import CustomTextInput from '@/components/CustomTextInput';
@@ -14,6 +14,7 @@ export default function KelimeEkleScreen() {
     const [filteredWords, setFilteredWords] = useState<WordType[]>([]);
     const [searchText, setSearchText] = useState('');
     const [orderBy, setOrderBy] = useState<'sirayla' | 'alfabetik'>('sirayla');
+    const [masteryFilter, setMasteryFilter] = useState<'tumu' | 'ogrenilmemis' | 'ogrenilen'>('tumu');
     // Modal görünürlük state'i
     const [modalVisible, setModalVisible] = useState(false);
     // Düzenleme mi yoksa Ekleme mi yapıyoruz (id varsa düzenleme)
@@ -25,22 +26,28 @@ export default function KelimeEkleScreen() {
     const [turkceKarsiligi, setTurkceKarsiligi] = useState('');
     const [ornekCumleTurkcesi, setOrnekCumleTurkcesi] = useState('');
 
+    const applyFilters = useCallback((list: WordType[], searchVal: string, mFilter: 'tumu' | 'ogrenilmemis' | 'ogrenilen') => {
+        let next = list;
+        if (mFilter === 'ogrenilmemis') {
+            next = next.filter(w => (w.ustalikSeviyesi ?? 0) < 3);
+        } else if (mFilter === 'ogrenilen') {
+            next = next.filter(w => (w.ustalikSeviyesi ?? 0) >= 3);
+        }
+        const q = searchVal.trim().toLowerCase();
+        if (q !== '') {
+            next = next.filter(w =>
+                w.ingilizceKelime.toLowerCase().includes(q) ||
+                w.turkceKarsiligi.toLowerCase().includes(q)
+            );
+        }
+        setFilteredWords(next);
+    }, []);
+
     // Veritabanından kelimeleri çek (Normal sırayla)
     const fetchWords = async () => {
         const data = await getWords(orderBy);
         setWords(data);
-        // Arama varsa filtrele
-        if (searchText.trim() !== '') {
-            const search = searchText.toLowerCase();
-            setFilteredWords(
-                data.filter(w =>
-                    w.ingilizceKelime.toLowerCase().includes(search) ||
-                    w.turkceKarsiligi.toLowerCase().includes(search)
-                )
-            );
-        } else {
-            setFilteredWords(data);
-        }
+        applyFilters(data, searchText, masteryFilter);
     };
 
     // Web için scrollbar'ı kalınlaştıran CSS ekle
@@ -146,33 +153,67 @@ export default function KelimeEkleScreen() {
     const handleToggleListemdeMi = async (id: number | undefined, value: boolean) => {
         if (!id) return;
         await toggleListemdeMi(id, value);
-        setFilteredWords(prev => prev.map(w => w.id === id ? { ...w, listemdeMi: value } : w));
-        setWords(prev => prev.map(w => w.id === id ? { ...w, listemdeMi: value } : w));
+        const nextWords = words.map(w => w.id === id ? { ...w, listemdeMi: value } : w);
+        setWords(nextWords);
+        applyFilters(nextWords, searchText, masteryFilter);
     };
 
-    const renderItem = ({ item }: { item: WordType }) => (
-        <View style={styles.listItem}>
-            <Text style={styles.wordId}>{item.id}</Text>
-            <View style={styles.listTextContainer}>
-                <Text style={styles.wordTitle}>{item.ingilizceKelime}</Text>
-                <Text style={styles.wordSubtitle}>{item.turkceKarsiligi}</Text>
+    const handleToggleMastery = async (item: WordType) => {
+        if (!item.id) return;
+        const isLearned = (item.ustalikSeviyesi ?? 0) >= 3;
+        const nextLevel = isLearned ? 0 : 3;
+        await setWordMasteryLevel(item.id, nextLevel);
+        const nextWords = words.map(w => w.id === item.id ? { ...w, ustalikSeviyesi: nextLevel } : w);
+        setWords(nextWords);
+        applyFilters(nextWords, searchText, masteryFilter);
+    };
+
+    const getMasteryMeta = (lvl?: number) => {
+        const v = lvl ?? 0;
+        if (v >= 3) return { label: 'Öğrenildi', bg: '#dcfce7', color: '#15803d', border: '#86efac' };
+        if (v > 0) return { label: 'Öğreniliyor', bg: '#fef3c7', color: '#b45309', border: '#fcd34d' };
+        return { label: 'Öğrenilmedi', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+    };
+
+    const renderItem = ({ item }: { item: WordType }) => {
+        const meta = getMasteryMeta(item.ustalikSeviyesi);
+        return (
+            <View style={styles.listItem}>
+                <Text style={styles.wordId}>{item.id}</Text>
+                <View style={styles.listTextContainer}>
+                    <Text style={styles.wordTitle}>{item.ingilizceKelime}</Text>
+                    <Text style={styles.wordSubtitle}>{item.turkceKarsiligi}</Text>
+                    <TouchableOpacity
+                        style={[styles.masteryChip, { backgroundColor: meta.bg, borderColor: meta.border }]}
+                        onPress={() => handleToggleMastery(item)}
+                    >
+                        <Ionicons
+                            name={(item.ustalikSeviyesi ?? 0) >= 3 ? 'checkmark-circle' : 'ellipse-outline'}
+                            size={13}
+                            color={meta.color}
+                        />
+                        <Text style={[styles.masteryChipText, { color: meta.color }]}>
+                            {meta.label}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+                <View style={styles.listButtonsContainer}>
+                    <TouchableOpacity style={[styles.iconButton, { backgroundColor: '#f39c12' }]} onPress={() => handleOpenEditModal(item)}>
+                        <Ionicons name="pencil" size={20} color="white" />
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[styles.iconButton, { backgroundColor: '#e74c3c' }]} onPress={() => handleDeleteWord(item.id)}>
+                        <Ionicons name="trash" size={20} color="white" />
+                    </TouchableOpacity>
+                    <Checkbox
+                        value={item.listemdeMi}
+                        onValueChange={val => handleToggleListemdeMi(item.id, val)}
+                        color={item.listemdeMi ? '#27ae60' : undefined}
+                        style={{ marginLeft: 8, marginRight: 2 }}
+                    />
+                </View>
             </View>
-            <View style={styles.listButtonsContainer}>
-                <TouchableOpacity style={[styles.iconButton, { backgroundColor: '#f39c12' }]} onPress={() => handleOpenEditModal(item)}>
-                    <Ionicons name="pencil" size={20} color="white" />
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.iconButton, { backgroundColor: '#e74c3c' }]} onPress={() => handleDeleteWord(item.id)}>
-                    <Ionicons name="trash" size={20} color="white" />
-                </TouchableOpacity>
-                <Checkbox
-                    value={item.listemdeMi}
-                    onValueChange={val => handleToggleListemdeMi(item.id, val)}
-                    color={item.listemdeMi ? '#27ae60' : undefined}
-                    style={{ marginLeft: 8, marginRight: 2 }}
-                />
-            </View>
-        </View>
-    );
+        );
+    };
 
     return (
         <View style={styles.container}>
@@ -192,17 +233,33 @@ export default function KelimeEkleScreen() {
                         value={searchText}
                         onChangeText={text => {
                             setSearchText(text);
-                            if (text.trim() === '') {
-                                setFilteredWords(words);
-                            } else {
-                                setFilteredWords(
-                                    words.filter(w => w.ingilizceKelime.toLowerCase().startsWith(text.toLowerCase()))
-                                );
-                            }
+                            applyFilters(words, text, masteryFilter);
                         }}
                         placeholder="Kelime ara..."
                         style={{ flex: 1 }}
                     />
+                </View>
+                <View style={styles.filterRow}>
+                    {(
+                        [
+                            { key: 'tumu', label: 'Tümü' },
+                            { key: 'ogrenilmemis', label: 'Öğrenilmemiş' },
+                            { key: 'ogrenilen', label: 'Öğrenildi' },
+                        ] as { key: 'tumu' | 'ogrenilmemis' | 'ogrenilen'; label: string }[]
+                    ).map((f) => (
+                        <TouchableOpacity
+                            key={f.key}
+                            style={[styles.filterChip, masteryFilter === f.key && styles.filterChipActive]}
+                            onPress={() => {
+                                setMasteryFilter(f.key);
+                                applyFilters(words, searchText, f.key);
+                            }}
+                        >
+                            <Text style={[styles.filterChipText, masteryFilter === f.key && styles.filterChipTextActive]}>
+                                {f.label}
+                            </Text>
+                        </TouchableOpacity>
+                    ))}
                 </View>
                 <CustomButton title="Yeni Kelime Ekle" variant="success" onPress={handleOpenAddModal} />
             </View>
@@ -215,7 +272,7 @@ export default function KelimeEkleScreen() {
                 contentContainerStyle={{ padding: 16 }}
                 ListEmptyComponent={<Text style={{ textAlign: 'center', marginTop: 20 }}>Henüz eklenmiş kelime yok.</Text>}
                 showsVerticalScrollIndicator={true}
-                style={Platform.OS === 'web' ? { scrollbarWidth: 'thick' } : {}}
+                style={Platform.OS === 'web' ? ({ scrollbarWidth: 'thick' } as any) : undefined}
             />
 
             {/* Kayıt / Düzenleme Ekranı (Modal) */}
@@ -329,5 +386,47 @@ const styles = StyleSheet.create({
     modalScroll: {
         padding: 20,
         paddingBottom: 50,
-    }
+    },
+    filterRow: {
+        flexDirection: 'row',
+        gap: 8,
+        marginBottom: 10,
+        flexWrap: 'wrap',
+    },
+    filterChip: {
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 99,
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        backgroundColor: '#f8fafc',
+    },
+    filterChipActive: {
+        backgroundColor: '#2563eb',
+        borderColor: '#2563eb',
+    },
+    filterChipText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#475569',
+    },
+    filterChipTextActive: {
+        color: '#fff',
+        fontWeight: '700',
+    },
+    masteryChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        gap: 4,
+        marginTop: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 99,
+        borderWidth: 1,
+    },
+    masteryChipText: {
+        fontSize: 11,
+        fontWeight: '700',
+    },
 });

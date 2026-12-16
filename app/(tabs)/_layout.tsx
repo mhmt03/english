@@ -15,7 +15,7 @@ export default function TabLayout() {
         tabBarActiveTintColor: '#2980b9', // Seçili sekmenin rengi (Mavi)
         tabBarInactiveTintColor: 'gray', // Seçili olmayan sekmeler
         headerShown: false,
-        tabBarButton: HapticTab,
+        tabBarButton: HapticTab as any,
         tabBarStyle: {
           paddingBottom: 5,
         }
@@ -26,7 +26,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Ing-Tr',
-          tabBarIcon: ({ color }) => <Ionicons name="language" size={24} color={color} />,
+          tabBarIcon: ({ color }) => <Ionicons name="language" size={24} color={color as any} />,
         }}
       />
 
@@ -35,7 +35,7 @@ export default function TabLayout() {
         name="tr-ing"
         options={{
           title: 'Tr-Ing',
-          tabBarIcon: ({ color }) => <Ionicons name="swap-horizontal" size={24} color={color} />,
+          tabBarIcon: ({ color }) => <Ionicons name="swap-horizontal" size={24} color={color as any} />,
         }}
       />
 
@@ -44,7 +44,7 @@ export default function TabLayout() {
         name="kelime-ekle"
         options={{
           title: 'Kelimeler',
-          tabBarIcon: ({ color }) => <Ionicons name="list" size={24} color={color} />,
+          tabBarIcon: ({ color }) => <Ionicons name="list" size={24} color={color as any} />,
         }}
       />
 
@@ -53,7 +53,25 @@ export default function TabLayout() {
         name="excel"
         options={{
           title: 'Excel',
-          tabBarIcon: ({ color }) => <Ionicons name="document-text" size={24} color={color} />,
+          tabBarIcon: ({ color }) => <Ionicons name="document-text" size={24} color={color as any} />,
+        }}
+      />
+
+      {/* 5. Sekme: E-Kitap Okuyucu */}
+      <Tabs.Screen
+        name="okuyucu"
+        options={{
+          title: 'Okuyucu',
+          tabBarIcon: ({ color }) => <Ionicons name="book-outline" size={24} color={color as any} />,
+        }}
+      />
+
+      {/* 6. Sekme: Ayarlar & İstatistikler */}
+      <Tabs.Screen
+        name="ayarlar"
+        options={{
+          title: 'Ayarlar',
+          tabBarIcon: ({ color }) => <Ionicons name="settings-outline" size={24} color={color as any} />,
         }}
       />
 

@@ -19,11 +19,43 @@ import { WordType } from '../types';
  * Mevcut kelimeleri cihazda bir Excel dosyasına indirir/kaydeder (Export İşlemi)
  * @param words Veritabanından gelen mevcut kelimeler dizisi
  */
+function getDurumLabel(ustalikSeviyesi?: number): string {
+    const lvl = ustalikSeviyesi ?? 0;
+    if (lvl >= 3) return 'Öğrenildi';
+    if (lvl > 0) return 'Öğreniliyor';
+    return 'Öğrenilmedi';
+}
+
+function parseMasteryFromRow(row: any): number {
+    if (row.ustalikSeviyesi !== undefined && row.ustalikSeviyesi !== null && row.ustalikSeviyesi !== '') {
+        const parsed = Number(row.ustalikSeviyesi);
+        if (!Number.isNaN(parsed)) return Math.max(0, Math.min(3, Math.round(parsed)));
+    }
+    const durum = String(row.durum || '').trim().toLowerCase();
+    if (durum === 'öğrenildi' || durum === 'ogrenildi') return 3;
+    if (durum === 'öğreniliyor' || durum === 'ogreniliyor' || durum === 'tekrar') return 1;
+    return 0;
+}
+
 export const exportWordsToExcel = async (words: WordType[]) => {
     try {
         // 1. Kelimelerimizi Excel'in "Sheet" (Çalışma Sayfası) formatına uygun json dizisine dönüştürelim
         // Burada objelerin key isimleri (ingilizceKelime vs.) Excel sütun başlıkları (header) olacak
-        const worksheet = XLSX.utils.json_to_sheet(words);
+        const rowsForExcel = words.map((w) => ({
+            id: w.id ?? '',
+            ingilizceKelime: w.ingilizceKelime,
+            ingilizceOrnekCumle: w.ingilizceOrnekCumle || '',
+            turkceKarsiligi: w.turkceKarsiligi,
+            ornekCumleTurkcesi: w.ornekCumleTurkcesi || '',
+            eklenmeTarihi: w.eklenmeTarihi || '',
+            listemdeMi: w.listemdeMi ? 1 : 0,
+            ustalikSeviyesi: w.ustalikSeviyesi ?? 0,
+            durum: getDurumLabel(w.ustalikSeviyesi),
+            dogruSayisi: w.dogruSayisi ?? 0,
+            yanlisSayisi: w.yanlisSayisi ?? 0,
+            sonTekrarTarihi: w.sonTekrarTarihi || '',
+        }));
+        const worksheet = XLSX.utils.json_to_sheet(rowsForExcel);
 
         // 2. Bir "WorkBook" (Çalışma Kitabı) oluşturuyoruz ve çalışma sayfamızı içine ekliyoruz.
         const workbook = XLSX.utils.book_new();
@@ -97,7 +129,11 @@ export const importWordsFromExcel = async (): Promise<WordType[]> => {
             turkceKarsiligi: row.turkceKarsiligi || '',
             ornekCumleTurkcesi: row.ornekCumleTurkcesi || '',
             eklenmeTarihi: row.eklenmeTarihi ? String(row.eklenmeTarihi) : new Date().toISOString(),
-            listemdeMi: row.listemdeMi === 1 || row.listemdeMi === true // Eğer 1 veya true gelirse boolean true yap
+            listemdeMi: row.listemdeMi === 1 || row.listemdeMi === true || row.listemdeMi === '1',
+            ustalikSeviyesi: parseMasteryFromRow(row),
+            dogruSayisi: Number(row.dogruSayisi) || 0,
+            yanlisSayisi: Number(row.yanlisSayisi) || 0,
+            sonTekrarTarihi: row.sonTekrarTarihi ? String(row.sonTekrarTarihi) : '',
         }));
 
         return importedWords;

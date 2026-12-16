@@ -5,3 +5,9 @@ dist/
 web-build/
 .vscode/
 .git/
+*.apk
+android/build/
+android/app/build/
+android/app/.cxx/
+android/.gradle/
+android/.kotlin/
