@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Modal,
   ScrollView,
   StyleSheet,
@@ -12,10 +13,12 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useNavigation } from 'expo-router';
 import {
+  deleteReaderDocument,
   getLatestReaderDocument,
   getReaderBookmarks,
+  getRecentReaderDocuments,
   getSetting,
   getWords,
   insertWord,
@@ -24,8 +27,8 @@ import {
   toggleReaderBookmark,
   updateReaderLastPage,
 } from '@/database/db';
-import { translateReaderText } from '@/services/exampleService';
-import { ReaderBookmarkType, ReaderDocumentType, ReaderPreferences } from '@/types';
+import { getReaderViewMode, translateReaderText } from '@/services/exampleService';
+import { ReaderBookmarkType, ReaderDocumentType, ReaderPreferences, ReaderViewMode } from '@/types';
 import { paginateText, pickAndParseDocument } from '@/utils/docxUtils';
 
 const SETTING_READER_PREFS = 'reader_preferences';
@@ -65,14 +68,19 @@ function cleanTokenText(tok: string): string {
 }
 
 export default function OkuyucuScreen() {
+  const navigation = useNavigation();
   const [doc, setDoc] = useState<ReaderDocumentType | null>(null);
   const [pages, setPages] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1); // 1-based
   const [bookmarks, setBookmarks] = useState<ReaderBookmarkType[]>([]);
   const [prefs, setPrefs] = useState<ReaderPreferences>(DEFAULT_PREFS);
+  const [viewMode, setViewMode] = useState<ReaderViewMode>('paged');
+  const [focusMode, setFocusMode] = useState(false);
   const [dictWords, setDictWords] = useState<Set<string>>(new Set());
 
   const [loadingFile, setLoadingFile] = useState(false);
+  const [recentDocs, setRecentDocs] = useState<ReaderDocumentType[]>([]);
+  const [recentModalVisible, setRecentModalVisible] = useState(false);
   const [appearanceVisible, setAppearanceVisible] = useState(false);
   const [bookmarksVisible, setBookmarksVisible] = useState(false);
   const [jumpModalVisible, setJumpModalVisible] = useState(false);
@@ -108,11 +116,15 @@ export default function OkuyucuScreen() {
   }, []);
 
   const loadInitial = useCallback(async () => {
-    const [latestDoc, prefsRaw] = await Promise.all([
+    const [latestDoc, allRecent, prefsRaw, rViewMode] = await Promise.all([
       getLatestReaderDocument(),
+      getRecentReaderDocuments(),
       getSetting(SETTING_READER_PREFS),
+      getReaderViewMode(),
       loadDictionarySet(),
     ]);
+    setRecentDocs(allRecent);
+    setViewMode(rViewMode);
 
     if (prefsRaw) {
       try {
@@ -142,6 +154,12 @@ export default function OkuyucuScreen() {
     }, [loadInitial])
   );
 
+  useEffect(() => {
+    navigation.setOptions({
+      tabBarStyle: focusMode ? { display: 'none' } : { paddingBottom: 5 },
+    });
+  }, [focusMode, navigation]);
+
   const updatePrefs = async (next: Partial<ReaderPreferences>) => {
     const merged = { ...prefs, ...next };
     setPrefs(merged);
@@ -163,13 +181,85 @@ export default function OkuyucuScreen() {
       setSelEnd(null);
       setTranslationResult(null);
       if (saved.id) {
-        const bms = await getReaderBookmarks(saved.id);
+        const [bms, allRecent] = await Promise.all([
+          getReaderBookmarks(saved.id),
+          getRecentReaderDocuments(),
+        ]);
         setBookmarks(bms);
+        setRecentDocs(allRecent);
       }
     } catch (e: any) {
       Alert.alert('Dosya Açılamadı', e?.message || 'Word/metin dosyası okunamadı.');
     } finally {
       setLoadingFile(false);
+    }
+  };
+
+  const handleOpenRecentDoc = async (targetDoc: ReaderDocumentType) => {
+    const paged = paginateText(targetDoc.icerik);
+    const safePage = Math.max(1, Math.min(paged.length, targetDoc.sonSayfa || 1));
+    setDoc(targetDoc);
+    setPages(paged);
+    setCurrentPage(safePage);
+    setSelStart(null);
+    setSelEnd(null);
+    setTranslationResult(null);
+    setRecentModalVisible(false);
+    if (targetDoc.id) {
+      await updateReaderLastPage(targetDoc.id, safePage);
+      const [bms, allRecent] = await Promise.all([
+        getReaderBookmarks(targetDoc.id),
+        getRecentReaderDocuments(),
+      ]);
+      setBookmarks(bms);
+      setRecentDocs(allRecent);
+    }
+  };
+
+  const handleDeleteRecentDoc = (targetDoc: ReaderDocumentType) => {
+    if (!targetDoc.id) return;
+    Alert.alert(
+      'Belgeyi Sil',
+      `"${targetDoc.dosyaAdi}" son açılanlardan silinsin mi?`,
+      [
+        { text: 'İptal', style: 'cancel' },
+        {
+          text: 'Sil',
+          style: 'destructive',
+          onPress: async () => {
+            await deleteReaderDocument(targetDoc.id!);
+            const allRecent = await getRecentReaderDocuments();
+            setRecentDocs(allRecent);
+            if (doc?.id === targetDoc.id) {
+              if (allRecent.length > 0) {
+                await handleOpenRecentDoc(allRecent[0]);
+              } else {
+                setDoc(null);
+                setPages([]);
+                setCurrentPage(1);
+                setBookmarks([]);
+                setSelStart(null);
+                setSelEnd(null);
+                setTranslationResult(null);
+              }
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const formatDocDate = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleString('tr-TR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return iso;
     }
   };
 
@@ -186,10 +276,11 @@ export default function OkuyucuScreen() {
   };
 
   const currentPageText = pages[currentPage - 1] || '';
+  const activeText = viewMode === 'scroll' ? (doc?.icerik || '') : currentPageText;
 
-  // Tokenize current page into paragraphs and global token indices
+  // Tokenize active text into paragraphs and global token indices
   const { paragraphsTokens, flatTokens } = useMemo(() => {
-    const paras = currentPageText.split(/\n{2,}/);
+    const paras = activeText.split(/\n{2,}/);
     const flat: TokenItem[] = [];
     const grouped: TokenItem[][] = [];
     let gIdx = 0;
@@ -212,7 +303,7 @@ export default function OkuyucuScreen() {
     });
 
     return { paragraphsTokens: grouped, flatTokens: flat };
-  }, [currentPageText]);
+  }, [activeText]);
 
   const selectedText = useMemo(() => {
     if (selStart === null || selEnd === null || flatTokens.length === 0) return '';
@@ -350,65 +441,126 @@ export default function OkuyucuScreen() {
 
   const isDarkBg = prefs.bgColor.toLowerCase() === '#0f172a';
 
+  const renderParagraph = useCallback(
+    (pTokens: TokenItem[], pIdx: number) => (
+      <Text
+        key={pIdx}
+        style={[
+          styles.paragraph,
+          {
+            fontSize: prefs.fontSize,
+            lineHeight: Math.round(prefs.fontSize * 1.55),
+            color: prefs.fontColor,
+          },
+        ]}
+      >
+        {pTokens.map((tok) => {
+          const isSelected =
+            selStart !== null &&
+            selEnd !== null &&
+            tok.globalIdx >= selStart &&
+            tok.globalIdx <= selEnd;
+          const isInDict =
+            prefs.highlightWords &&
+            tok.clean.length > 0 &&
+            dictWords.has(tok.clean.toLowerCase());
+
+          return (
+            <Text
+              key={tok.globalIdx}
+              onPress={() => handleTapToken(tok.globalIdx)}
+              style={[
+                isInDict && (isDarkBg ? styles.dictHighlightDark : styles.dictHighlightLight),
+                isSelected && styles.selectedToken,
+              ]}
+            >
+              {tok.raw + ' '}
+            </Text>
+          );
+        })}
+      </Text>
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prefs.fontSize, prefs.fontColor, prefs.highlightWords, isDarkBg, selStart, selEnd, dictWords]
+  );
+
   return (
     <View style={styles.root}>
       {/* Üst Araç Çubuğu */}
-      <View style={styles.topBar}>
-        <TouchableOpacity style={styles.openBtn} onPress={handleOpenDocument} disabled={loadingFile}>
-          {loadingFile ? (
-            <ActivityIndicator size="small" color="#fff" />
-          ) : (
-            <Ionicons name="folder-open-outline" size={16} color="#fff" />
-          )}
-          <Text style={styles.openBtnText}>{doc ? 'Belge Değiştir' : 'Word / Metin Aç'}</Text>
-        </TouchableOpacity>
-
-        {doc && (
-          <View style={styles.topTools}>
-            <TouchableOpacity
-              style={[
-                styles.toolBtn,
-                prefs.highlightWords && styles.toolBtnActive,
-              ]}
-              onPress={() => updatePrefs({ highlightWords: !prefs.highlightWords })}
-            >
-              <Ionicons
-                name="color-wand-outline"
-                size={17}
-                color={prefs.highlightWords ? '#b45309' : '#475569'}
-              />
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.toolBtn} onPress={handleToggleBookmark}>
-              <Ionicons
-                name={isCurrentBookmarked ? 'bookmark' : 'bookmark-outline'}
-                size={18}
-                color={isCurrentBookmarked ? '#d97706' : '#475569'}
-              />
+      {!focusMode && (
+        <View style={styles.topBar}>
+          <View style={styles.topLeftGroup}>
+            <TouchableOpacity style={styles.openBtn} onPress={handleOpenDocument} disabled={loadingFile}>
+              {loadingFile ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Ionicons name="folder-open-outline" size={16} color="#fff" />
+              )}
+              <Text style={styles.openBtnText}>{doc ? 'Belge Değiştir' : 'Word / PDF Aç'}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.toolBtn}
-              onPress={() => setBookmarksVisible(true)}
+              onPress={async () => {
+                const allRecent = await getRecentReaderDocuments();
+                setRecentDocs(allRecent);
+                setRecentModalVisible(true);
+              }}
             >
-              <Ionicons name="bookmarks-outline" size={17} color="#1d4ed8" />
-              {bookmarks.length > 0 && (
-                <Text style={styles.toolBadge}>{bookmarks.length}</Text>
+              <Ionicons name="time-outline" size={17} color="#334155" />
+              {recentDocs.length > 0 && (
+                <Text style={styles.toolBadge}>{recentDocs.length}</Text>
               )}
             </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.toolBtn}
-              onPress={() => setAppearanceVisible((v) => !v)}
-            >
-              <Ionicons name="text-outline" size={18} color="#334155" />
-            </TouchableOpacity>
           </View>
-        )}
-      </View>
+
+          {doc && (
+            <View style={styles.topTools}>
+              <TouchableOpacity
+                style={[
+                  styles.toolBtn,
+                  prefs.highlightWords && styles.toolBtnActive,
+                ]}
+                onPress={() => updatePrefs({ highlightWords: !prefs.highlightWords })}
+              >
+                <Ionicons
+                  name="color-wand-outline"
+                  size={17}
+                  color={prefs.highlightWords ? '#b45309' : '#475569'}
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.toolBtn} onPress={handleToggleBookmark}>
+                <Ionicons
+                  name={isCurrentBookmarked ? 'bookmark' : 'bookmark-outline'}
+                  size={18}
+                  color={isCurrentBookmarked ? '#d97706' : '#475569'}
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.toolBtn}
+                onPress={() => setBookmarksVisible(true)}
+              >
+                <Ionicons name="bookmarks-outline" size={17} color="#1d4ed8" />
+                {bookmarks.length > 0 && (
+                  <Text style={styles.toolBadge}>{bookmarks.length}</Text>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.toolBtn}
+                onPress={() => setAppearanceVisible((v) => !v)}
+              >
+                <Ionicons name="text-outline" size={18} color="#334155" />
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      )}
 
       {/* Görünüm Ayarları Paneli */}
-      {appearanceVisible && doc && (
+      {!focusMode && appearanceVisible && doc && (
         <View style={styles.appearancePanel}>
           <View style={styles.prefRow}>
             <Text style={styles.prefLabel}>Yazı Boyutu ({prefs.fontSize})</Text>
@@ -478,65 +630,53 @@ export default function OkuyucuScreen() {
           <Ionicons name="book-outline" size={58} color="#94a3b8" />
           <Text style={styles.emptyTitle}>E-Kitap / Word Okuyucu</Text>
           <Text style={styles.emptyDesc}>
-            Cihazınızdan bir Word (.docx) veya metin (.txt) dosyası yükleyin. Sayfalar arasında gezebilir, istediğiniz kelime/cümleyi işaretleyip çevirebilir ve sözlüğünüze ekleyebilirsiniz.
+            Cihazınızdan bir Word (.docx), PDF veya metin (.txt) dosyası yükleyin. Sayfalar arasında gezebilir, istediğiniz kelime/cümleyi işaretleyip çevirebilir ve sözlüğünüze ekleyebilirsiniz.
           </Text>
           <TouchableOpacity style={styles.bigOpenBtn} onPress={handleOpenDocument}>
             <Ionicons name="document-text-outline" size={20} color="#fff" />
-            <Text style={styles.bigOpenBtnText}>Word (.docx) veya Metin Seç</Text>
+            <Text style={styles.bigOpenBtnText}>Word (.docx), PDF veya Metin Seç</Text>
           </TouchableOpacity>
+          {recentDocs.length > 0 && (
+            <TouchableOpacity
+              style={styles.recentOpenBtn}
+              onPress={() => setRecentModalVisible(true)}
+            >
+              <Ionicons name="time-outline" size={18} color="#1d4ed8" />
+              <Text style={styles.recentOpenBtnText}>
+                Son Açılan Dosyalar ({recentDocs.length})
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       ) : (
         <>
-          <View style={styles.docBanner}>
-            <Text style={styles.docTitle} numberOfLines={1}>
-              {doc.dosyaAdi}
-            </Text>
-            <Text style={styles.docHint}>Kelime veya cümle seçmek için dokunun</Text>
-          </View>
-
-          <ScrollView
-            style={[styles.readerScroll, { backgroundColor: prefs.bgColor }]}
-            contentContainerStyle={styles.readerContent}
-          >
-            {paragraphsTokens.map((pTokens, pIdx) => (
-              <Text
-                key={pIdx}
-                style={[
-                  styles.paragraph,
-                  {
-                    fontSize: prefs.fontSize,
-                    lineHeight: Math.round(prefs.fontSize * 1.55),
-                    color: prefs.fontColor,
-                  },
-                ]}
-              >
-                {pTokens.map((tok) => {
-                  const isSelected =
-                    selStart !== null &&
-                    selEnd !== null &&
-                    tok.globalIdx >= selStart &&
-                    tok.globalIdx <= selEnd;
-                  const isInDict =
-                    prefs.highlightWords &&
-                    tok.clean.length > 0 &&
-                    dictWords.has(tok.clean.toLowerCase());
-
-                  return (
-                    <Text
-                      key={tok.globalIdx}
-                      onPress={() => handleTapToken(tok.globalIdx)}
-                      style={[
-                        isInDict && (isDarkBg ? styles.dictHighlightDark : styles.dictHighlightLight),
-                        isSelected && styles.selectedToken,
-                      ]}
-                    >
-                      {tok.raw + ' '}
-                    </Text>
-                  );
-                })}
+          {!focusMode && (
+            <View style={styles.docBanner}>
+              <Text style={styles.docTitle} numberOfLines={1}>
+                {doc.dosyaAdi}
               </Text>
-            ))}
-          </ScrollView>
+              <Text style={styles.docHint}>Kelime veya cümle seçmek için dokunun</Text>
+            </View>
+          )}
+
+          {viewMode === 'scroll' ? (
+            <FlatList
+              data={paragraphsTokens}
+              keyExtractor={(_, idx) => String(idx)}
+              renderItem={({ item, index }) => renderParagraph(item, index)}
+              style={[styles.readerScroll, { backgroundColor: prefs.bgColor }]}
+              contentContainerStyle={styles.readerContent}
+              initialNumToRender={14}
+              windowSize={7}
+            />
+          ) : (
+            <ScrollView
+              style={[styles.readerScroll, { backgroundColor: prefs.bgColor }]}
+              contentContainerStyle={styles.readerContent}
+            >
+              {paragraphsTokens.map((pTokens, pIdx) => renderParagraph(pTokens, pIdx))}
+            </ScrollView>
+          )}
 
           {/* Seçim & Çeviri Çubuğu */}
           {selStart !== null && (
@@ -592,37 +732,68 @@ export default function OkuyucuScreen() {
           )}
 
           {/* Alt Sayfalama Çubuğu */}
-          <View style={styles.pagerBar}>
-            <TouchableOpacity
-              style={[styles.pagerBtn, currentPage <= 1 && styles.pagerBtnDisabled]}
-              disabled={currentPage <= 1}
-              onPress={() => goToPage(currentPage - 1)}
-            >
-              <Ionicons name="chevron-back" size={18} color="#1e293b" />
-              <Text style={styles.pagerBtnText}>Önceki</Text>
-            </TouchableOpacity>
+          <View style={[styles.pagerBar, focusMode && styles.pagerBarMinimal]}>
+            {viewMode === 'paged' ? (
+              <>
+                <TouchableOpacity
+                  style={[styles.pagerBtn, currentPage <= 1 && styles.pagerBtnDisabled]}
+                  disabled={currentPage <= 1}
+                  onPress={() => goToPage(currentPage - 1)}
+                >
+                  <Ionicons name="chevron-back" size={18} color="#1e293b" />
+                  {!focusMode && <Text style={styles.pagerBtnText}>Önceki</Text>}
+                </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.pageIndicatorBtn}
-              onPress={() => {
-                setJumpInput(String(currentPage));
-                setJumpModalVisible(true);
-              }}
-            >
-              <Text style={styles.pageIndicatorText}>
-                Sayfa {currentPage} / {pages.length}
-              </Text>
-              <Ionicons name="swap-vertical-outline" size={14} color="#2563eb" />
-            </TouchableOpacity>
+                <View style={styles.pagerCenterGroup}>
+                  <TouchableOpacity
+                    style={styles.pageIndicatorBtn}
+                    onPress={() => {
+                      setJumpInput(String(currentPage));
+                      setJumpModalVisible(true);
+                    }}
+                  >
+                    <Text style={styles.pageIndicatorText}>
+                      {currentPage} / {pages.length}
+                    </Text>
+                    <Ionicons name="swap-vertical-outline" size={14} color="#2563eb" />
+                  </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.pagerBtn, currentPage >= pages.length && styles.pagerBtnDisabled]}
-              disabled={currentPage >= pages.length}
-              onPress={() => goToPage(currentPage + 1)}
-            >
-              <Text style={styles.pagerBtnText}>Sonraki</Text>
-              <Ionicons name="chevron-forward" size={18} color="#1e293b" />
-            </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.focusToggleBtn, focusMode && styles.focusToggleBtnActive]}
+                    onPress={() => setFocusMode((v) => !v)}
+                  >
+                    <Ionicons
+                      name={focusMode ? 'contract-outline' : 'expand-outline'}
+                      size={16}
+                      color={focusMode ? '#fff' : '#334155'}
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.pagerBtn, currentPage >= pages.length && styles.pagerBtnDisabled]}
+                  disabled={currentPage >= pages.length}
+                  onPress={() => goToPage(currentPage + 1)}
+                >
+                  {!focusMode && <Text style={styles.pagerBtnText}>Sonraki</Text>}
+                  <Ionicons name="chevron-forward" size={18} color="#1e293b" />
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <Text style={styles.scrollModeBadge}>Sürekli Akış</Text>
+                <TouchableOpacity
+                  style={[styles.focusToggleBtn, focusMode && styles.focusToggleBtnActive]}
+                  onPress={() => setFocusMode((v) => !v)}
+                >
+                  <Ionicons
+                    name={focusMode ? 'contract-outline' : 'expand-outline'}
+                    size={16}
+                    color={focusMode ? '#fff' : '#334155'}
+                  />
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </>
       )}
@@ -761,6 +932,70 @@ export default function OkuyucuScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Son Açılan Dosyalar Modalı */}
+      <Modal
+        visible={recentModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setRecentModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.listModalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Son Açılan Dosyalar</Text>
+              <TouchableOpacity onPress={() => setRecentModalVisible(false)}>
+                <Ionicons name="close" size={22} color="#475569" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>
+              {recentDocs.length === 0 ? (
+                <Text style={styles.emptyBookmarkText}>
+                  Henüz açılmış bir dosya yok. Word, PDF veya metin dosyası açtığınızda burada listelenir.
+                </Text>
+              ) : (
+                recentDocs.map((item) => {
+                  const isCurrent = doc?.id === item.id;
+                  return (
+                    <View
+                      key={item.id ?? item.dosyaAdi}
+                      style={[styles.recentItemRow, isCurrent && styles.recentItemRowActive]}
+                    >
+                      <TouchableOpacity
+                        style={styles.recentItemMain}
+                        onPress={() => handleOpenRecentDoc(item)}
+                      >
+                        <View style={styles.recentTitleRow}>
+                          <Ionicons
+                            name="document-text-outline"
+                            size={16}
+                            color={isCurrent ? '#1d4ed8' : '#475569'}
+                          />
+                          <Text
+                            style={[styles.recentItemTitle, isCurrent && styles.recentItemTitleActive]}
+                            numberOfLines={1}
+                          >
+                            {item.dosyaAdi}
+                          </Text>
+                        </View>
+                        <Text style={styles.recentItemMeta}>
+                          Sayfa {item.sonSayfa || 1} • {formatDocDate(item.guncellemeTarihi)}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.recentDeleteBtn}
+                        onPress={() => handleDeleteRecentDoc(item)}
+                      >
+                        <Ionicons name="trash-outline" size={17} color="#dc2626" />
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -788,6 +1023,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   openBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  topLeftGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   topTools: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   toolBtn: {
     flexDirection: 'row',
@@ -944,6 +1180,31 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#e2e8f0',
   },
+  pagerBarMinimal: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  pagerCenterGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  focusToggleBtn: {
+    padding: 7,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+  },
+  focusToggleBtnActive: {
+    backgroundColor: '#2563eb',
+    borderColor: '#2563eb',
+  },
+  scrollModeBadge: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748b',
+  },
   pagerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1034,4 +1295,38 @@ const styles = StyleSheet.create({
   bookmarkPageBadge: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   bookmarkPageText: { fontSize: 13, fontWeight: '800', color: '#0f172a' },
   bookmarkSnippet: { fontSize: 12, color: '#475569' },
+  recentOpenBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  recentOpenBtnText: { color: '#1d4ed8', fontWeight: '700', fontSize: 13 },
+  recentItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    gap: 8,
+  },
+  recentItemRowActive: { backgroundColor: '#eff6ff', borderColor: '#93c5fd' },
+  recentItemMain: { flex: 1, gap: 3 },
+  recentTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  recentItemTitle: { flex: 1, fontSize: 13, fontWeight: '700', color: '#0f172a' },
+  recentItemTitleActive: { color: '#1d4ed8' },
+  recentItemMeta: { fontSize: 11, color: '#64748b' },
+  recentDeleteBtn: {
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: '#fef2f2',
+  },
 });

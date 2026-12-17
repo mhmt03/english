@@ -18,11 +18,13 @@ import {
   getAiSettings,
   getDefaultModelForProvider,
   getReaderTranslateMode,
+  getReaderViewMode,
   getSavedModelForProvider,
   saveAiSettings,
   saveReaderTranslateMode,
+  saveReaderViewMode,
 } from '@/services/exampleService';
-import { AiModelOption, AiProviderType, ReaderTranslateMode, TestSessionType } from '@/types';
+import { AiModelOption, AiProviderType, ReaderTranslateMode, ReaderViewMode, TestSessionType } from '@/types';
 
 export default function AyarlarScreen() {
   const [provider, setProvider] = useState<AiProviderType>('free');
@@ -34,6 +36,7 @@ export default function AyarlarScreen() {
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [readerTranslateMode, setReaderTranslateMode] = useState<ReaderTranslateMode>('google');
+  const [readerViewMode, setReaderViewMode] = useState<ReaderViewMode>('paged');
 
   const [stats, setStats] = useState({
     total: 0,
@@ -72,14 +75,16 @@ export default function AyarlarScreen() {
   );
 
   const loadAll = useCallback(async () => {
-    const [ai, words, sessions, rMode] = await Promise.all([
+    const [ai, words, sessions, rMode, vMode] = await Promise.all([
       getAiSettings(),
       getWords('sirayla', 'tumu'),
       getTestSessions(),
       getReaderTranslateMode(),
+      getReaderViewMode(),
     ]);
     setTestSessions(sessions);
     setReaderTranslateMode(rMode);
+    setReaderViewMode(vMode);
     setProvider(ai.provider);
     setApiKey(ai.apiKey);
     setSelectedModel(ai.model);
@@ -137,6 +142,7 @@ export default function AyarlarScreen() {
       await Promise.all([
         saveAiSettings(provider, apiKey, modelToSave),
         saveReaderTranslateMode(readerTranslateMode),
+        saveReaderViewMode(readerViewMode),
       ]);
       Alert.alert('Kaydedildi', 'Online örnek cümle ve okuyucu çeviri ayarlarınız güncellendi.');
     } catch (e: any) {
@@ -413,6 +419,37 @@ export default function AyarlarScreen() {
                 ]}
               >
                 {m.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <Text style={styles.label}>Okuyucu Görünüm Modu</Text>
+        <View style={styles.providerRow}>
+          {(
+            [
+              { key: 'paged', label: 'Sayfa Sayfa' },
+              { key: 'scroll', label: 'Sürekli Kaydırma' },
+            ] as { key: ReaderViewMode; label: string }[]
+          ).map((v) => (
+            <TouchableOpacity
+              key={v.key}
+              style={[
+                styles.providerChip,
+                readerViewMode === v.key && styles.providerChipActive,
+              ]}
+              onPress={async () => {
+                setReaderViewMode(v.key);
+                await saveReaderViewMode(v.key);
+              }}
+            >
+              <Text
+                style={[
+                  styles.providerChipText,
+                  readerViewMode === v.key && styles.providerChipTextActive,
+                ]}
+              >
+                {v.label}
               </Text>
             </TouchableOpacity>
           ))}

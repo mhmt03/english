@@ -34,6 +34,8 @@ export interface TestSessionType {
 
 export type ReaderTranslateMode = 'google' | 'ai';
 
+export type ReaderViewMode = 'paged' | 'scroll';
+
 export interface ReaderDocumentType {
     id?: number;
     dosyaAdi: string;

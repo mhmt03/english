@@ -455,7 +455,7 @@ export default function WordStudyView({ direction }: Props) {
                 style={styles.iconCircle}
                 onPress={() => speakEnglish(currentWord.ingilizceKelime)}
               >
-                <Ionicons name="volume-high-outline" size={18} color="#2563eb" />
+                <Ionicons name="volume-high-outline" size={16} color="#2563eb" />
               </TouchableOpacity>
               <TouchableOpacity style={styles.iconCircle} onPress={handleToggleList}>
                 <Ionicons
@@ -481,7 +481,7 @@ export default function WordStudyView({ direction }: Props) {
 
                 {!isRevealed ? (
                   <View style={styles.revealHint}>
-                    <Ionicons name="eye-outline" size={16} color="#2563eb" />
+                    <Ionicons name="eye-outline" size={14} color="#2563eb" />
                     <Text style={styles.revealHintText}>Anlamı görmek için dokunun</Text>
                   </View>
                 ) : (
@@ -493,23 +493,6 @@ export default function WordStudyView({ direction }: Props) {
                   </View>
                 )}
               </TouchableOpacity>
-
-              <View style={styles.reviewRow}>
-                <TouchableOpacity
-                  style={[styles.reviewBtn, styles.reviewAgainBtn]}
-                  onPress={() => handleReview(false)}
-                >
-                  <Ionicons name="refresh" size={18} color="#dc2626" />
-                  <Text style={styles.reviewAgainText}>Tekrar Et</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.reviewBtn, styles.reviewKnownBtn]}
-                  onPress={() => handleReview(true)}
-                >
-                  <Ionicons name="checkmark-circle" size={18} color="#fff" />
-                  <Text style={styles.reviewKnownText}>Biliyorum</Text>
-                </TouchableOpacity>
-              </View>
             </>
           ) : !quizStarted ? (
             <View style={styles.quizStartBox}>
@@ -646,6 +629,25 @@ export default function WordStudyView({ direction }: Props) {
               <Ionicons name="chevron-forward" size={18} color="#334155" />
             </TouchableOpacity>
           </View>
+
+          {studyMode === 'card' && (
+            <View style={styles.reviewRow}>
+              <TouchableOpacity
+                style={[styles.reviewBtn, styles.reviewAgainBtn]}
+                onPress={() => handleReview(false)}
+              >
+                <Ionicons name="refresh" size={18} color="#dc2626" />
+                <Text style={styles.reviewAgainText}>Tekrar Et</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.reviewBtn, styles.reviewKnownBtn]}
+                onPress={() => handleReview(true)}
+              >
+                <Ionicons name="checkmark-circle" size={18} color="#fff" />
+                <Text style={styles.reviewKnownText}>Biliyorum</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       )}
 
@@ -926,7 +928,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  promptWord: { fontSize: 26, fontWeight: '800', color: '#0f172a', textAlign: 'center' },
+  promptWord: { fontSize: 18, fontWeight: '800', color: '#0f172a', textAlign: 'center' },
   promptSentence: { fontSize: 14, color: '#475569', textAlign: 'center', fontStyle: 'italic' },
   revealHint: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
   revealHintText: { fontSize: 13, color: '#2563eb', fontWeight: '600' },
@@ -938,7 +940,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  answerWord: { fontSize: 21, fontWeight: '700', color: '#15803d', textAlign: 'center' },
+  answerWord: { fontSize: 17, fontWeight: '700', color: '#15803d', textAlign: 'center' },
   answerSentence: { fontSize: 13, color: '#334155', textAlign: 'center' },
   reviewRow: { flexDirection: 'row', gap: 10 },
   reviewBtn: {

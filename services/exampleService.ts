@@ -1,11 +1,12 @@
 import { getSetting, setSetting } from '@/database/db';
-import { AiModelOption, AiProviderType, OnlineExampleItem, OnlineExampleResult, ReaderTranslateMode } from '@/types';
+import { AiModelOption, AiProviderType, OnlineExampleItem, OnlineExampleResult, ReaderTranslateMode, ReaderViewMode } from '@/types';
 
 const SETTING_PROVIDER = 'ai_provider';
 const SETTING_API_KEY = 'ai_api_key';
 const SETTING_GEMINI_MODEL = 'ai_model_gemini';
 const SETTING_OPENAI_MODEL = 'ai_model_openai';
 const SETTING_READER_TRANSLATE_MODE = 'reader_translate_mode';
+const SETTING_READER_VIEW_MODE = 'reader_view_mode';
 const DEFAULT_GEMINI_API_KEY = '';
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 export const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
@@ -352,6 +353,15 @@ export async function getReaderTranslateMode(): Promise<ReaderTranslateMode> {
 
 export async function saveReaderTranslateMode(mode: ReaderTranslateMode): Promise<void> {
   await setSetting(SETTING_READER_TRANSLATE_MODE, mode);
+}
+
+export async function getReaderViewMode(): Promise<ReaderViewMode> {
+  const raw = await getSetting(SETTING_READER_VIEW_MODE);
+  return raw === 'scroll' ? 'scroll' : 'paged';
+}
+
+export async function saveReaderViewMode(mode: ReaderViewMode): Promise<void> {
+  await setSetting(SETTING_READER_VIEW_MODE, mode);
 }
 
 async function translateWithGoogleFree(text: string): Promise<string> {

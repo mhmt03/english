@@ -299,12 +299,27 @@ export const clearTestSessions = async (): Promise<void> => {
 export const getLatestReaderDocument = async (): Promise<ReaderDocumentType | null> => {
     try {
         const row = await db.getFirstAsync<ReaderDocumentType>(
-            "SELECT id, dosyaAdi, icerik, sonSayfa, guncellemeTarihi FROM reader_documents ORDER BY id DESC LIMIT 1"
+            "SELECT id, dosyaAdi, icerik, sonSayfa, guncellemeTarihi FROM reader_documents ORDER BY guncellemeTarihi DESC, id DESC LIMIT 1"
         );
         return row ?? null;
     } catch {
         return null;
     }
+};
+
+export const getRecentReaderDocuments = async (): Promise<ReaderDocumentType[]> => {
+    try {
+        return await db.getAllAsync<ReaderDocumentType>(
+            "SELECT id, dosyaAdi, icerik, sonSayfa, guncellemeTarihi FROM reader_documents ORDER BY guncellemeTarihi DESC, id DESC LIMIT 20"
+        );
+    } catch {
+        return [];
+    }
+};
+
+export const deleteReaderDocument = async (docId: number): Promise<void> => {
+    await db.runAsync("DELETE FROM reader_bookmarks WHERE documentId = ?", [docId]);
+    await db.runAsync("DELETE FROM reader_documents WHERE id = ?", [docId]);
 };
 
 export const saveReaderDocument = async (
