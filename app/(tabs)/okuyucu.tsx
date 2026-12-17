@@ -14,8 +14,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   deleteReaderDocument,
+  deleteWord,
   getLatestReaderDocument,
   getReaderBookmarks,
   getRecentReaderDocuments,
@@ -38,22 +40,38 @@ const DEFAULT_PREFS: ReaderPreferences = {
   fontColor: '#0f172a',
   bgColor: '#ffffff',
   highlightWords: true,
+  highlightColor: '#fef08a',
 };
 
 const BG_PRESETS = [
   { label: 'Beyaz', bg: '#ffffff', defaultText: '#0f172a' },
   { label: 'Sepya', bg: '#f8f1e4', defaultText: '#3b2f2f' },
-  { label: 'Gri', bg: '#f1f5f9', defaultText: '#0f172a' },
-  { label: 'Yeşil', bg: '#ecfdf5', defaultText: '#14532d' },
-  { label: 'Koyu', bg: '#0f172a', defaultText: '#f8fafc' },
+  { label: 'Açık Gri', bg: '#f1f5f9', defaultText: '#0f172a' },
+  { label: 'Pastel Yeşil', bg: '#ecfdf5', defaultText: '#14532d' },
+  { label: 'Pastel Mavi', bg: '#eff6ff', defaultText: '#1e3a8a' },
+  { label: 'Pastel Mor', bg: '#f5f3ff', defaultText: '#3b0764' },
+  { label: 'Antrasit', bg: '#1e293b', defaultText: '#e2e8f0' },
+  { label: 'Gece', bg: '#0f172a', defaultText: '#f8fafc' },
 ];
 
 const FONT_COLOR_PRESETS = [
   { label: 'Siyah', color: '#0f172a' },
+  { label: 'Antrasit', color: '#334155' },
   { label: 'Kahve', color: '#3b2f2f' },
   { label: 'Lacivert', color: '#1e3a8a' },
   { label: 'Yeşil', color: '#14532d' },
-  { label: 'Açık', color: '#f8fafc' },
+  { label: 'Bordo', color: '#7f1d1d' },
+  { label: 'Açık Gri', color: '#e2e8f0' },
+  { label: 'Beyaz', color: '#f8fafc' },
+];
+
+const HIGHLIGHT_PRESETS = [
+  { bg: '#fef08a', text: '#78350f' },
+  { bg: '#fed7aa', text: '#7c2d12' },
+  { bg: '#bbf7d0', text: '#14532d' },
+  { bg: '#bfdbfe', text: '#1e3a8a' },
+  { bg: '#fbcfe8', text: '#831843' },
+  { bg: '#ddd6fe', text: '#4c1d95' },
 ];
 
 interface TokenItem {
@@ -69,6 +87,7 @@ function cleanTokenText(tok: string): string {
 
 export default function OkuyucuScreen() {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const [doc, setDoc] = useState<ReaderDocumentType | null>(null);
   const [pages, setPages] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1); // 1-based
@@ -76,7 +95,7 @@ export default function OkuyucuScreen() {
   const [prefs, setPrefs] = useState<ReaderPreferences>(DEFAULT_PREFS);
   const [viewMode, setViewMode] = useState<ReaderViewMode>('paged');
   const [focusMode, setFocusMode] = useState(false);
-  const [dictWords, setDictWords] = useState<Set<string>>(new Set());
+  const [dictWordMap, setDictWordMap] = useState<Map<string, number>>(new Map());
 
   const [loadingFile, setLoadingFile] = useState(false);
   const [recentDocs, setRecentDocs] = useState<ReaderDocumentType[]>([]);
@@ -107,12 +126,12 @@ export default function OkuyucuScreen() {
 
   const loadDictionarySet = useCallback(async () => {
     const all = await getWords('sirayla', 'tumu');
-    const set = new Set<string>();
+    const map = new Map<string, number>();
     for (const w of all) {
       const k = w.ingilizceKelime.trim().toLowerCase();
-      if (k) set.add(k);
+      if (k && w.id) map.set(k, w.id);
     }
-    setDictWords(set);
+    setDictWordMap(map);
   }, []);
 
   const loadInitial = useCallback(async () => {
@@ -415,6 +434,20 @@ export default function OkuyucuScreen() {
     }
   };
 
+  const selectedDictWordId = useMemo(() => {
+    const key = selectedText.trim().toLowerCase();
+    return key ? dictWordMap.get(key) : undefined;
+  }, [selectedText, dictWordMap]);
+
+  const handleRemoveFromDictionary = async () => {
+    if (!selectedDictWordId) return;
+    await deleteWord(selectedDictWordId);
+    await loadDictionarySet();
+    setSelStart(null);
+    setSelEnd(null);
+    setTranslationResult(null);
+  };
+
   const isCurrentBookmarked = useMemo(
     () => bookmarks.some((b) => b.sayfaNo === currentPage),
     [bookmarks, currentPage]
@@ -439,7 +472,11 @@ export default function OkuyucuScreen() {
     goToPage(num);
   };
 
-  const isDarkBg = prefs.bgColor.toLowerCase() === '#0f172a';
+  const activeHighlight = useMemo(() => {
+    const bg = prefs.highlightColor || '#fef08a';
+    const preset = HIGHLIGHT_PRESETS.find((h) => h.bg === bg);
+    return { bg, text: preset?.text || '#0f172a' };
+  }, [prefs.highlightColor]);
 
   const renderParagraph = useCallback(
     (pTokens: TokenItem[], pIdx: number) => (
@@ -463,14 +500,18 @@ export default function OkuyucuScreen() {
           const isInDict =
             prefs.highlightWords &&
             tok.clean.length > 0 &&
-            dictWords.has(tok.clean.toLowerCase());
+            dictWordMap.has(tok.clean.toLowerCase());
 
           return (
             <Text
               key={tok.globalIdx}
               onPress={() => handleTapToken(tok.globalIdx)}
               style={[
-                isInDict && (isDarkBg ? styles.dictHighlightDark : styles.dictHighlightLight),
+                isInDict && {
+                  backgroundColor: activeHighlight.bg,
+                  color: activeHighlight.text,
+                  fontWeight: '700',
+                },
                 isSelected && styles.selectedToken,
               ]}
             >
@@ -481,7 +522,7 @@ export default function OkuyucuScreen() {
       </Text>
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [prefs.fontSize, prefs.fontColor, prefs.highlightWords, isDarkBg, selStart, selEnd, dictWords]
+    [prefs.fontSize, prefs.fontColor, prefs.highlightWords, activeHighlight, selStart, selEnd, dictWordMap]
   );
 
   return (
@@ -621,6 +662,25 @@ export default function OkuyucuScreen() {
               onValueChange={(v) => updatePrefs({ highlightWords: v })}
             />
           </View>
+
+          {prefs.highlightWords && (
+            <View style={styles.prefRow}>
+              <Text style={styles.prefLabel}>Vurgu Rengi</Text>
+              <View style={styles.swatchRow}>
+                {HIGHLIGHT_PRESETS.map((h) => (
+                  <TouchableOpacity
+                    key={h.bg}
+                    style={[
+                      styles.swatch,
+                      { backgroundColor: h.bg },
+                      (prefs.highlightColor || '#fef08a') === h.bg && styles.swatchActive,
+                    ]}
+                    onPress={() => updatePrefs({ highlightColor: h.bg })}
+                  />
+                ))}
+              </View>
+            </View>
+          )}
         </View>
       )}
 
@@ -700,6 +760,15 @@ export default function OkuyucuScreen() {
                 <TouchableOpacity style={styles.selBtnSecondary} onPress={handleSelectSentence}>
                   <Text style={styles.selBtnSecondaryText}>Cümleyi Seç</Text>
                 </TouchableOpacity>
+                {selectedDictWordId && (
+                  <TouchableOpacity
+                    style={styles.selBtnDanger}
+                    onPress={handleRemoveFromDictionary}
+                  >
+                    <Ionicons name="trash-outline" size={14} color="#dc2626" />
+                    <Text style={styles.selBtnDangerText}>Sözlükten Kaldır</Text>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
                   style={styles.selBtnPrimary}
                   onPress={handleTranslateSelection}
@@ -731,70 +800,77 @@ export default function OkuyucuScreen() {
             </View>
           )}
 
-          {/* Alt Sayfalama Çubuğu */}
-          <View style={[styles.pagerBar, focusMode && styles.pagerBarMinimal]}>
-            {viewMode === 'paged' ? (
-              <>
-                <TouchableOpacity
-                  style={[styles.pagerBtn, currentPage <= 1 && styles.pagerBtnDisabled]}
-                  disabled={currentPage <= 1}
-                  onPress={() => goToPage(currentPage - 1)}
-                >
-                  <Ionicons name="chevron-back" size={18} color="#1e293b" />
-                  {!focusMode && <Text style={styles.pagerBtnText}>Önceki</Text>}
-                </TouchableOpacity>
+          {/* Alt Sayfalama Çubuğu (Metnin üzerinde yüzen saydam bar) */}
+          {viewMode === 'paged' && selStart === null && (
+            <View
+              style={[
+                styles.pagerBar,
+                {
+                  bottom: focusMode ? Math.max(insets.bottom + 24, 42) : 8,
+                },
+              ]}
+            >
+              <TouchableOpacity
+                style={[
+                  styles.pagerBtn,
+                  currentPage <= 1 && styles.pagerBtnDisabled,
+                ]}
+                disabled={currentPage <= 1}
+                onPress={() => goToPage(currentPage - 1)}
+              >
+                <Ionicons name="chevron-back" size={24} color="#0f172a" />
+              </TouchableOpacity>
 
-                <View style={styles.pagerCenterGroup}>
-                  <TouchableOpacity
-                    style={styles.pageIndicatorBtn}
-                    onPress={() => {
-                      setJumpInput(String(currentPage));
-                      setJumpModalVisible(true);
-                    }}
-                  >
-                    <Text style={styles.pageIndicatorText}>
-                      {currentPage} / {pages.length}
-                    </Text>
-                    <Ionicons name="swap-vertical-outline" size={14} color="#2563eb" />
-                  </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.pageIndicatorBtn}
+                onPress={() => {
+                  setJumpInput(String(currentPage));
+                  setJumpModalVisible(true);
+                }}
+              >
+                <Text style={styles.pageIndicatorText}>
+                  {currentPage} / {pages.length}
+                </Text>
+                <Ionicons name="swap-vertical-outline" size={14} color="#2563eb" />
+              </TouchableOpacity>
 
-                  <TouchableOpacity
-                    style={[styles.focusToggleBtn, focusMode && styles.focusToggleBtnActive]}
-                    onPress={() => setFocusMode((v) => !v)}
-                  >
-                    <Ionicons
-                      name={focusMode ? 'contract-outline' : 'expand-outline'}
-                      size={16}
-                      color={focusMode ? '#fff' : '#334155'}
-                    />
-                  </TouchableOpacity>
-                </View>
+              <TouchableOpacity
+                style={[
+                  styles.pagerBtn,
+                  currentPage >= pages.length && styles.pagerBtnDisabled,
+                ]}
+                disabled={currentPage >= pages.length}
+                onPress={() => goToPage(currentPage + 1)}
+              >
+                <Ionicons name="chevron-forward" size={24} color="#0f172a" />
+              </TouchableOpacity>
+            </View>
+          )}
 
-                <TouchableOpacity
-                  style={[styles.pagerBtn, currentPage >= pages.length && styles.pagerBtnDisabled]}
-                  disabled={currentPage >= pages.length}
-                  onPress={() => goToPage(currentPage + 1)}
-                >
-                  {!focusMode && <Text style={styles.pagerBtnText}>Sonraki</Text>}
-                  <Ionicons name="chevron-forward" size={18} color="#1e293b" />
-                </TouchableOpacity>
-              </>
-            ) : (
-              <>
-                <Text style={styles.scrollModeBadge}>Sürekli Akış</Text>
-                <TouchableOpacity
-                  style={[styles.focusToggleBtn, focusMode && styles.focusToggleBtnActive]}
-                  onPress={() => setFocusMode((v) => !v)}
-                >
-                  <Ionicons
-                    name={focusMode ? 'contract-outline' : 'expand-outline'}
-                    size={16}
-                    color={focusMode ? '#fff' : '#334155'}
-                  />
-                </TouchableOpacity>
-              </>
-            )}
-          </View>
+          {/* Yüzen Tam Ekran / Odak Modu Butonu */}
+          {selStart === null && (
+            <TouchableOpacity
+              style={[
+                styles.floatingFocusBtn,
+                focusMode && styles.focusToggleBtnActive,
+                {
+                  bottom:
+                    viewMode === 'paged'
+                      ? (focusMode ? Math.max(insets.bottom + 82, 100) : 64)
+                      : focusMode
+                        ? Math.max(insets.bottom + 28, 46)
+                        : 18,
+                },
+              ]}
+              onPress={() => setFocusMode((v) => !v)}
+            >
+              <Ionicons
+                name={focusMode ? 'contract-outline' : 'expand-outline'}
+                size={20}
+                color={focusMode ? '#fff' : '#0f172a'}
+              />
+            </TouchableOpacity>
+          )}
         </>
       )}
 
@@ -1062,7 +1138,7 @@ const styles = StyleSheet.create({
     borderColor: '#bfdbfe',
   },
   sizeBtnText: { fontSize: 13, fontWeight: '800', color: '#1d4ed8' },
-  swatchRow: { flexDirection: 'row', gap: 8 },
+  swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, justifyContent: 'flex-end', flex: 1, marginLeft: 10 },
   swatch: {
     width: 26,
     height: 26,
@@ -1103,7 +1179,7 @@ const styles = StyleSheet.create({
   docTitle: { flex: 1, fontSize: 12, fontWeight: '700', color: '#1e293b' },
   docHint: { fontSize: 11, color: '#475569', fontWeight: '600' },
   readerScroll: { flex: 1 },
-  readerContent: { padding: 18, paddingBottom: 32, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  readerContent: { padding: 18, paddingBottom: 88, maxWidth: 720, width: '100%', alignSelf: 'center' },
   paragraph: { marginBottom: 14 },
   dictHighlightLight: {
     backgroundColor: '#fef08a',
@@ -1138,6 +1214,18 @@ const styles = StyleSheet.create({
     borderColor: '#cbd5e1',
   },
   selBtnSecondaryText: { fontSize: 13, fontWeight: '700', color: '#334155' },
+  selBtnDanger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 9,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+  },
+  selBtnDangerText: { fontSize: 12, fontWeight: '700', color: '#dc2626' },
   selBtnPrimary: {
     flex: 1,
     flexDirection: 'row',
@@ -1171,63 +1259,60 @@ const styles = StyleSheet.create({
   addDictBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   translationText: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
   pagerBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: '#fff',
-    borderTopWidth: 1,
-    borderTopColor: '#e2e8f0',
-  },
-  pagerBarMinimal: {
     paddingVertical: 6,
-    paddingHorizontal: 12,
-  },
-  pagerCenterGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  focusToggleBtn: {
-    padding: 7,
-    borderRadius: 8,
-    backgroundColor: '#f1f5f9',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-  },
-  focusToggleBtnActive: {
-    backgroundColor: '#2563eb',
-    borderColor: '#2563eb',
-  },
-  scrollModeBadge: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#64748b',
+    backgroundColor: 'transparent',
   },
   pagerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
-    backgroundColor: '#f1f5f9',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(226, 232, 240, 0.88)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(148, 163, 184, 0.85)',
   },
-  pagerBtnDisabled: { opacity: 0.4 },
-  pagerBtnText: { fontSize: 13, fontWeight: '700', color: '#1e293b' },
+  pagerBtnDisabled: { opacity: 0.35 },
   pageIndicatorBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 8,
-    backgroundColor: '#eff6ff',
+    borderRadius: 10,
+    backgroundColor: 'rgba(239, 246, 255, 0.9)',
     borderWidth: 1,
-    borderColor: '#bfdbfe',
+    borderColor: 'rgba(147, 197, 253, 0.9)',
   },
   pageIndicatorText: { fontSize: 13, fontWeight: '800', color: '#1d4ed8' },
+  floatingFocusBtn: {
+    position: 'absolute',
+    right: 16,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.82)',
+    borderWidth: 1.5,
+    borderColor: '#cbd5e1',
+    shadowColor: '#000',
+    shadowOpacity: 0.14,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  focusToggleBtnActive: {
+    backgroundColor: 'rgba(37, 99, 235, 0.88)',
+    borderColor: '#2563eb',
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.5)',

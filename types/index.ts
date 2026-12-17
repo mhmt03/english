@@ -57,6 +57,7 @@ export interface ReaderPreferences {
     fontColor: string;
     bgColor: string;
     highlightWords: boolean;
+    highlightColor?: string;
 }
 
 export interface OnlineExampleItem {
