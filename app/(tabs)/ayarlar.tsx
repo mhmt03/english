@@ -25,8 +25,10 @@ import {
   saveReaderViewMode,
 } from '@/services/exampleService';
 import { AiModelOption, AiProviderType, ReaderTranslateMode, ReaderViewMode, TestSessionType } from '@/types';
+import { AppThemeMode, useAppTheme } from '@/contexts/ThemeContext';
 
 export default function AyarlarScreen() {
+  const { themeMode, setThemeMode, colors } = useAppTheme();
   const [provider, setProvider] = useState<AiProviderType>('free');
   const [apiKey, setApiKey] = useState('');
   const [selectedModel, setSelectedModel] = useState('');
@@ -216,10 +218,44 @@ export default function AyarlarScreen() {
   };
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+    <ScrollView style={[styles.root, { backgroundColor: colors.bg }]} contentContainerStyle={styles.content}>
+      {/* Uygulama Teması */}
+      <View style={[styles.card, { backgroundColor: colors.card }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Görünüm / Tema</Text>
+        <View style={styles.providerRow}>
+          {(
+            [
+              { key: 'light', label: 'Açık Tema' },
+              { key: 'dark', label: 'Koyu Tema' },
+              { key: 'system', label: 'Sistem' },
+            ] as { key: AppThemeMode; label: string }[]
+          ).map((t) => (
+            <TouchableOpacity
+              key={t.key}
+              style={[
+                styles.providerChip,
+                { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                themeMode === t.key && styles.providerChipActive,
+              ]}
+              onPress={() => setThemeMode(t.key)}
+            >
+              <Text
+                style={[
+                  styles.providerChipText,
+                  { color: colors.textSub },
+                  themeMode === t.key && styles.providerChipTextActive,
+                ]}
+              >
+                {t.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
       {/* İstatistik Kartı */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Öğrenme İstatistikleri</Text>
+      <View style={[styles.card, { backgroundColor: colors.card }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Öğrenme İstatistikleri</Text>
         <View style={styles.statsGrid}>
           <View style={styles.statBox}>
             <Text style={styles.statVal}>{stats.total}</Text>
@@ -245,9 +281,9 @@ export default function AyarlarScreen() {
       </View>
 
       {/* Test Geçmişi Kartı */}
-      <View style={styles.card}>
+      <View style={[styles.card, { backgroundColor: colors.card }]}>
         <View style={styles.historyHeaderRow}>
-          <Text style={styles.cardTitle}>Test Geçmişi</Text>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>Test Geçmişi</Text>
           {testSessions.length > 0 && (
             <TouchableOpacity style={styles.historyClearBtn} onPress={handleClearTestHistory}>
               <Ionicons name="trash-outline" size={14} color="#dc2626" />
@@ -282,9 +318,9 @@ export default function AyarlarScreen() {
       </View>
 
       {/* Online Örnek Cümle API Ayarları */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Online Örnek Cümle & AI API Ayarları</Text>
-        <Text style={styles.cardDesc}>
+      <View style={[styles.card, { backgroundColor: colors.card }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Online Örnek Cümle & AI API Ayarları</Text>
+        <Text style={[styles.cardDesc, { color: colors.textSub }]}>
           Varsayılan olarak ücretsiz online sözlük + çeviri servisi anahtarsız çalışır. İsterseniz kendi Google Gemini veya OpenAI API anahtarınızı girerek yapay zeka destekli cümleler ve ezber ipuçları alabilirsiniz.
         </Text>
 
@@ -469,14 +505,14 @@ export default function AyarlarScreen() {
       </View>
 
       {/* Geliştirici Bilgisi */}
-      <View style={styles.devCard}>
+      <View style={[styles.devCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={styles.devLeft}>
           <View style={styles.devBadge}>
             <Ionicons name="code-slash" size={18} color="#1e3a8a" />
           </View>
           <View>
-            <Text style={styles.devTitle}>EnglishWork</Text>
-            <Text style={styles.devSubtitle}>Geliştirici İletişim</Text>
+            <Text style={[styles.devTitle, { color: colors.text }]}>EnglishWork</Text>
+            <Text style={[styles.devSubtitle, { color: colors.textMuted }]}>Geliştirici İletişim</Text>
           </View>
         </View>
         <TouchableOpacity

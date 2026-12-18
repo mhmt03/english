@@ -15,6 +15,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAppTheme } from '@/contexts/ThemeContext';
 import {
   deleteReaderDocument,
   deleteWord,
@@ -88,6 +89,7 @@ function cleanTokenText(tok: string): string {
 export default function OkuyucuScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const { colors } = useAppTheme();
   const [doc, setDoc] = useState<ReaderDocumentType | null>(null);
   const [pages, setPages] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1); // 1-based
@@ -175,9 +177,11 @@ export default function OkuyucuScreen() {
 
   useEffect(() => {
     navigation.setOptions({
-      tabBarStyle: focusMode ? { display: 'none' } : { paddingBottom: 5 },
+      tabBarStyle: focusMode
+        ? { display: 'none' }
+        : { paddingBottom: 5, backgroundColor: colors.tabBg, borderTopColor: colors.tabBorder },
     });
-  }, [focusMode, navigation]);
+  }, [focusMode, navigation, colors.tabBg, colors.tabBorder]);
 
   const updatePrefs = async (next: Partial<ReaderPreferences>) => {
     const merged = { ...prefs, ...next };
@@ -526,10 +530,10 @@ export default function OkuyucuScreen() {
   );
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
       {/* Üst Araç Çubuğu */}
       {!focusMode && (
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
           <View style={styles.topLeftGroup}>
             <TouchableOpacity style={styles.openBtn} onPress={handleOpenDocument} disabled={loadingFile}>
               {loadingFile ? (
@@ -740,9 +744,18 @@ export default function OkuyucuScreen() {
 
           {/* Seçim & Çeviri Çubuğu */}
           {selStart !== null && (
-            <View style={styles.selectionBar}>
+            <View
+              style={[
+                styles.selectionBar,
+                {
+                  backgroundColor: colors.card,
+                  borderTopColor: colors.border,
+                  paddingBottom: focusMode ? Math.max(insets.bottom + 20, 36) : 12,
+                },
+              ]}
+            >
               <View style={styles.selectionTop}>
-                <Text style={styles.selectionPreview} numberOfLines={2}>
+                <Text style={[styles.selectionPreview, { color: colors.text }]} numberOfLines={2}>
                   “{selectedText}”
                 </Text>
                 <TouchableOpacity

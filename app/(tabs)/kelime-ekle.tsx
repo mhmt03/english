@@ -8,8 +8,10 @@ import { WordType } from '@/types';
 import CustomButton from '@/components/CustomButton';
 import CustomTextInput from '@/components/CustomTextInput';
 import { Ionicons } from '@expo/vector-icons';
+import { useAppTheme } from '@/contexts/ThemeContext';
 
 export default function KelimeEkleScreen() {
+    const { colors } = useAppTheme();
     const [words, setWords] = useState<WordType[]>([]);
     const [filteredWords, setFilteredWords] = useState<WordType[]>([]);
     const [searchText, setSearchText] = useState('');
@@ -178,11 +180,11 @@ export default function KelimeEkleScreen() {
     const renderItem = ({ item }: { item: WordType }) => {
         const meta = getMasteryMeta(item.ustalikSeviyesi);
         return (
-            <View style={styles.listItem}>
+            <View style={[styles.listItem, { backgroundColor: colors.card }]}>
                 <Text style={styles.wordId}>{item.id}</Text>
                 <View style={styles.listTextContainer}>
-                    <Text style={styles.wordTitle}>{item.ingilizceKelime}</Text>
-                    <Text style={styles.wordSubtitle}>{item.turkceKarsiligi}</Text>
+                    <Text style={[styles.wordTitle, { color: colors.text }]}>{item.ingilizceKelime}</Text>
+                    <Text style={[styles.wordSubtitle, { color: colors.textMuted }]}>{item.turkceKarsiligi}</Text>
                     <TouchableOpacity
                         style={[styles.masteryChip, { backgroundColor: meta.bg, borderColor: meta.border }]}
                         onPress={() => handleToggleMastery(item)}
@@ -216,9 +218,9 @@ export default function KelimeEkleScreen() {
     };
 
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, { backgroundColor: colors.bg }]}>
             {/* Üst Kısım: Sıralama, Arama ve Yeni Kelime Ekle Butonları */}
-            <View style={styles.header}>
+            <View style={[styles.header, { backgroundColor: colors.card }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
                     <CustomButton
                         title={orderBy === 'sirayla' ? 'Veritabanı Sırası' : 'Alfabetik'}

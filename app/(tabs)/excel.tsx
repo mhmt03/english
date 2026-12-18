@@ -4,8 +4,10 @@ import CustomButton from '@/components/CustomButton';
 import { getWords, clearAndInsertWords } from '@/database/db';
 import { exportWordsToExcel, importWordsFromExcel } from '@/utils/excelUtils';
 import { Ionicons } from '@expo/vector-icons';
+import { useAppTheme } from '@/contexts/ThemeContext';
 
 export default function ExcelScreen() {
+    const { colors } = useAppTheme();
     const [loading, setLoading] = useState(false);
 
     // Veritabanındaki tüm kelimeleri Excel olarak dışa aktar/indir
@@ -75,11 +77,11 @@ export default function ExcelScreen() {
     };
 
     return (
-        <View style={styles.container}>
-            <View style={styles.card}>
+        <View style={[styles.container, { backgroundColor: colors.bg }]}>
+            <View style={[styles.card, { backgroundColor: colors.card }]}>
                 <Ionicons name="cloud-download" size={60} color="#2980b9" style={{ textAlign: 'center', marginBottom: 10 }} />
-                <Text style={styles.title}>Kelimeleri İndir</Text>
-                <Text style={styles.description}>
+                <Text style={[styles.title, { color: colors.text }]}>Kelimeleri İndir</Text>
+                <Text style={[styles.description, { color: colors.textMuted }]}>
                     Veritabanınızda bulunan tüm kelimeleri bir Excel dosyası olarak cihazınıza indirmenizi sağlar.
                     İndirdiğiniz bu dosyaya bilgisayarda yeni satırlar ekleyebilir, ardından uygulamaya tekrar yükleyebilirsiniz.
                 </Text>
@@ -91,10 +93,10 @@ export default function ExcelScreen() {
                 />
             </View>
 
-            <View style={styles.card}>
+            <View style={[styles.card, { backgroundColor: colors.card }]}>
                 <Ionicons name="cloud-upload" size={60} color="#e74c3c" style={{ textAlign: 'center', marginBottom: 10 }} />
-                <Text style={styles.title}>Excel Yükle</Text>
-                <Text style={styles.description}>
+                <Text style={[styles.title, { color: colors.text }]}>Excel Yükle</Text>
+                <Text style={[styles.description, { color: colors.textMuted }]}>
                     Hazırladığınız veya indirdiğiniz Excel dosyasını veritabanına aktarır.
                     {'\n\n'}
                     <Text style={{ fontWeight: 'bold', color: '#c0392b' }}>DİKKAT:</Text> Yükleme işlemi sonucunda uygulamadaki tüm eski kelimeler silinir!

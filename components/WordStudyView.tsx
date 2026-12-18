@@ -24,6 +24,7 @@ import {
 } from '@/database/db';
 import { fetchOnlineExamples } from '@/services/exampleService';
 import { OnlineExampleResult, WordType } from '@/types';
+import { useAppTheme } from '@/contexts/ThemeContext';
 
 interface Props {
   direction: 'en-tr' | 'tr-en';
@@ -54,6 +55,7 @@ function speakEnglish(text: string) {
 
 export default function WordStudyView({ direction }: Props) {
   const router = useRouter();
+  const { colors } = useAppTheme();
   const [order, setOrder] = useState<OrderMode>('oncelik');
   const [filterMode, setFilterMode] = useState<FilterMode>('tumu');
   const [studyMode, setStudyMode] = useState<'card' | 'quiz'>('card');
@@ -333,14 +335,14 @@ export default function WordStudyView({ direction }: Props) {
   const progressPct = words.length > 0 ? ((currentIndex + 1) / words.length) * 100 : 0;
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.scrollContent}>
+    <ScrollView style={[styles.root, { backgroundColor: colors.bg }]} contentContainerStyle={styles.scrollContent}>
       {/* Üst Başlık ve İstatistik */}
       <View style={styles.topSummary}>
         <View>
-          <Text style={styles.screenTitle}>
+          <Text style={[styles.screenTitle, { color: colors.text }]}>
             {direction === 'en-tr' ? 'İngilizce → Türkçe' : 'Türkçe → İngilizce'}
           </Text>
-          <Text style={styles.screenSub}>
+          <Text style={[styles.screenSub, { color: colors.textMuted }]}>
             {words.length > 0
               ? `Kelime ${currentIndex + 1} / ${words.length} • Öğrenilen: ${masteredCount}`
               : 'Kayıtlı kelime bulunamadı'}
@@ -435,15 +437,15 @@ export default function WordStudyView({ direction }: Props) {
 
       {/* Ana Çalışma Kartı */}
       {!currentWord ? (
-        <View style={styles.emptyCard}>
+        <View style={[styles.emptyCard, { backgroundColor: colors.card }]}>
           <Ionicons name="book-outline" size={44} color="#94a3b8" />
-          <Text style={styles.emptyTitle}>Bu filtrede kelime yok</Text>
-          <Text style={styles.emptySub}>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>Bu filtrede kelime yok</Text>
+          <Text style={[styles.emptySub, { color: colors.textMuted }]}>
             "Kelimeler" veya "Excel" sekmesinden kelime ekleyebilir ya da filtreyi değiştirebilirsiniz.
           </Text>
         </View>
       ) : (
-        <View style={styles.card}>
+        <View style={[styles.card, { backgroundColor: colors.card }]}>
           <View style={styles.cardHeaderRow}>
             <View style={[styles.masteryBadge, { backgroundColor: masteryInfo.bg }]}>
               <Text style={[styles.masteryText, { color: masteryInfo.color }]}>

@@ -3,21 +3,22 @@ import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 
 import { HapticTab } from '@/components/haptic-tab';
-import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useAppTheme } from '@/contexts/ThemeContext';
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
+  const { colors, isDark } = useAppTheme();
 
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: '#2980b9', // Seçili sekmenin rengi (Mavi)
-        tabBarInactiveTintColor: 'gray', // Seçili olmayan sekmeler
+        tabBarActiveTintColor: isDark ? '#60a5fa' : '#2980b9', // Seçili sekmenin rengi
+        tabBarInactiveTintColor: isDark ? '#94a3b8' : 'gray', // Seçili olmayan sekmeler
         headerShown: false,
         tabBarButton: HapticTab as any,
         tabBarStyle: {
           paddingBottom: 5,
+          backgroundColor: colors.tabBg,
+          borderTopColor: colors.tabBorder,
         }
       }}>
 
