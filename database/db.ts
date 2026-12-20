@@ -23,7 +23,11 @@ export const initDB = async () => {
     try {
         // execAsync ile SQL sorgusunu çalıştırıyoruz.
         // IF NOT EXISTS: Tablo zaten varsa bir daha oluşturmaz.
+        // Performans için WAL modu, bellek içi geçici depolama ve indeksler
         await db.execAsync(`
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA temp_store = MEMORY;
             CREATE TABLE IF NOT EXISTS words (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 ingilizceKelime TEXT NOT NULL,
@@ -63,6 +67,9 @@ export const initDB = async () => {
                 notMetni TEXT,
                 eklenmeTarihi TEXT NOT NULL
             );
+            CREATE INDEX IF NOT EXISTS IX_words_listemde ON words (listemdeMi);
+            CREATE INDEX IF NOT EXISTS IX_words_ustalik ON words (ustalikSeviyesi);
+            CREATE INDEX IF NOT EXISTS IX_bookmarks_doc ON reader_bookmarks (documentId);
         `);
         // Mevcut veritabanları için eksik sütunları güvenle ekle
         const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(words)');
