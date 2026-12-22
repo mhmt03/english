@@ -1,4 +1,6 @@
 import { getSetting, setSetting } from '@/database/db';
+import { getLanguageByCode, LearningLanguage } from '@/constants/languages';
+import { SETTING_LEARNING_LANGUAGE } from '@/contexts/LanguageContext';
 import { AiModelOption, AiProviderType, OnlineExampleItem, OnlineExampleResult, ReaderTranslateMode, ReaderViewMode } from '@/types';
 
 const SETTING_PROVIDER = 'ai_provider';
@@ -164,18 +166,24 @@ export async function fetchAvailableModels(
   return [];
 }
 
-function buildPrompt(word: string, turkishMeaning?: string): string {
+export async function getActiveLearningLanguage(): Promise<LearningLanguage> {
+  const code = await getSetting(SETTING_LEARNING_LANGUAGE);
+  return getLanguageByCode(code);
+}
+
+function buildPrompt(word: string, turkishMeaning?: string, lang?: LearningLanguage): string {
+  const activeLang = lang || getLanguageByCode('en');
   const hint = turkishMeaning ? ` (Türkçe anlamı: "${turkishMeaning}")` : '';
-  return `You are an English vocabulary tutor for Turkish learners.
-For the English word/phrase "${word}"${hint}, return ONLY valid JSON (no markdown fences) with this exact shape:
+  return `You are a ${activeLang.aiName} vocabulary tutor for Turkish learners.
+For the ${activeLang.aiName} word/phrase "${word}"${hint}, return ONLY valid JSON (no markdown fences) with this exact shape:
 {
   "phonetic": "/.../",
   "partOfSpeech": "noun/verb/adj...",
   "memoryTip": "Short, practical Turkish memorization tip (1-2 sentences).",
   "examples": [
-    { "english": "Natural B1/B2 English sentence using the word.", "turkish": "Doğal Türkçe çevirisi." },
-    { "english": "Another daily-life English sentence.", "turkish": "Doğal Türkçe çevirisi." },
-    { "english": "A third memorable English sentence.", "turkish": "Doğal Türkçe çevirisi." }
+    { "english": "Natural B1/B2 ${activeLang.aiName} sentence using the word.", "turkish": "Doğal Türkçe çevirisi." },
+    { "english": "Another daily-life ${activeLang.aiName} sentence.", "turkish": "Doğal Türkçe çevirisi." },
+    { "english": "A third memorable ${activeLang.aiName} sentence.", "turkish": "Doğal Türkçe çevirisi." }
   ]
 }`;
 }
@@ -211,7 +219,8 @@ async function fetchWithGemini(
   word: string,
   apiKey: string,
   model: string,
-  turkishMeaning?: string
+  turkishMeaning?: string,
+  lang?: LearningLanguage
 ): Promise<OnlineExampleResult> {
   const modelId = (model || DEFAULT_GEMINI_MODEL).replace(/^models\//, '').trim();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -219,7 +228,7 @@ async function fetchWithGemini(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: buildPrompt(word, turkishMeaning) }] }],
+      contents: [{ parts: [{ text: buildPrompt(word, turkishMeaning, lang) }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.7 },
     }),
   });
@@ -236,7 +245,8 @@ async function fetchWithOpenAI(
   word: string,
   apiKey: string,
   model: string,
-  turkishMeaning?: string
+  turkishMeaning?: string,
+  lang?: LearningLanguage
 ): Promise<OnlineExampleResult> {
   const modelId = (model || DEFAULT_OPENAI_MODEL).trim();
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -248,7 +258,7 @@ async function fetchWithOpenAI(
     body: JSON.stringify({
       model: modelId,
       response_format: { type: 'json_object' },
-      messages: [{ role: 'user', content: buildPrompt(word, turkishMeaning) }],
+      messages: [{ role: 'user', content: buildPrompt(word, turkishMeaning, lang) }],
       temperature: 0.7,
     }),
   });
@@ -261,10 +271,10 @@ async function fetchWithOpenAI(
   return parseAiJson(text, 'OpenAI');
 }
 
-async function translateEnToTr(text: string): Promise<string> {
+async function translatePairMyMemory(text: string, sl: string, tl: string): Promise<string> {
   try {
     const res = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|tr`
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(sl)}|${encodeURIComponent(tl)}`
     );
     if (!res.ok) return '';
     const data = await res.json();
@@ -275,14 +285,14 @@ async function translateEnToTr(text: string): Promise<string> {
   }
 }
 
-async function fetchWithFreeDictionary(word: string): Promise<OnlineExampleResult> {
-  const cleanWord = word.trim().split(/\s+/)[0].replace(/[^a-zA-Z'-]/g, '');
+async function fetchWithFreeDictionary(word: string, lang: LearningLanguage): Promise<OnlineExampleResult> {
+  const cleanWord = word.trim().split(/\s+/)[0].replace(/[.,!?;:'"()]/g, '');
   if (!cleanWord) {
-    throw new Error('Geçerli bir İngilizce kelime bulunamadı.');
+    throw new Error(`Geçerli bir ${lang.name} kelime bulunamadı.`);
   }
 
   const res = await fetch(
-    `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(cleanWord)}`
+    `https://api.dictionaryapi.dev/api/v2/entries/${encodeURIComponent(lang.code)}/${encodeURIComponent(cleanWord)}`
   );
   if (!res.ok) {
     throw new Error('Ücretsiz sözlükte bu kelime için örnek bulunamadı. Ayarlar sekmesinden Gemini/OpenAI API anahtarı ekleyebilirsiniz.');
@@ -317,7 +327,7 @@ async function fetchWithFreeDictionary(word: string): Promise<OnlineExampleResul
     throw new Error('Bu kelime için hazır online örnek cümle bulunamadı.');
   }
 
-  const translations = await Promise.all(rawSentences.map((s) => translateEnToTr(s)));
+  const translations = await Promise.all(rawSentences.map((s) => translatePairMyMemory(s, lang.code, 'tr')));
   const examples: OnlineExampleItem[] = rawSentences.map((english, idx) => ({
     english,
     turkish: translations[idx] || '',
@@ -335,15 +345,18 @@ export async function fetchOnlineExamples(
   word: string,
   turkishMeaning?: string
 ): Promise<OnlineExampleResult> {
-  const { provider, apiKey, model } = await getAiSettings();
+  const [{ provider, apiKey, model }, lang] = await Promise.all([
+    getAiSettings(),
+    getActiveLearningLanguage(),
+  ]);
 
   if (provider === 'gemini' && apiKey) {
-    return fetchWithGemini(word, apiKey, model, turkishMeaning);
+    return fetchWithGemini(word, apiKey, model, turkishMeaning, lang);
   }
   if (provider === 'openai' && apiKey) {
-    return fetchWithOpenAI(word, apiKey, model, turkishMeaning);
+    return fetchWithOpenAI(word, apiKey, model, turkishMeaning, lang);
   }
-  return fetchWithFreeDictionary(word);
+  return fetchWithFreeDictionary(word, lang);
 }
 
 export async function getReaderTranslateMode(): Promise<ReaderTranslateMode> {
@@ -364,11 +377,15 @@ export async function saveReaderViewMode(mode: ReaderViewMode): Promise<void> {
   await setSetting(SETTING_READER_VIEW_MODE, mode);
 }
 
-async function translateWithGoogleFree(text: string): Promise<string> {
+async function translateWithGoogleFree(
+  text: string,
+  sl = 'en',
+  tl = 'tr'
+): Promise<string> {
   const clean = text.trim();
   if (!clean) return '';
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=tr&dt=t&q=${encodeURIComponent(clean)}`;
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`;
     const res = await fetch(url);
     if (res.ok) {
       const data = await res.json();
@@ -380,7 +397,7 @@ async function translateWithGoogleFree(text: string): Promise<string> {
   } catch {
     // Fallback below
   }
-  const fallback = await translateEnToTr(clean);
+  const fallback = await translatePairMyMemory(clean, sl, tl);
   if (fallback) return fallback;
   throw new Error('Ücretsiz çeviri servisine şu an ulaşılamıyor.');
 }
@@ -390,13 +407,15 @@ async function translateWithAiApi(
   provider: AiProviderType,
   apiKey: string,
   model: string,
-  contextSentence?: string
+  contextSentence?: string,
+  sourceLangName = 'English',
+  targetLangName = 'Turkish'
 ): Promise<string> {
   const ctx =
     contextSentence && contextSentence.trim() !== text.trim()
       ? `\nContext sentence: "${contextSentence.trim()}"`
       : '';
-  const prompt = `Translate the following English word/phrase/sentence into natural Turkish. Return ONLY the Turkish translation, no quotes, no extra explanation.${ctx}\n\nText: "${text.trim()}"`;
+  const prompt = `Translate the following ${sourceLangName} word/phrase/sentence into natural ${targetLangName}. Return ONLY the ${targetLangName} translation, no quotes, no extra explanation.${ctx}\n\nText: "${text.trim()}"`;
 
   if (provider === 'gemini') {
     const modelId = (model || DEFAULT_GEMINI_MODEL).replace(/^models\//, '').trim();
@@ -448,17 +467,74 @@ export async function translateReaderText(
   text: string,
   contextSentence?: string
 ): Promise<{ translation: string; usedMode: string }> {
-  const mode = await getReaderTranslateMode();
+  const [mode, lang] = await Promise.all([
+    getReaderTranslateMode(),
+    getActiveLearningLanguage(),
+  ]);
   if (mode === 'ai') {
     const { provider, apiKey, model } = await getAiSettings();
     if ((provider === 'gemini' || provider === 'openai') && apiKey) {
-      const translation = await translateWithAiApi(text, provider, apiKey, model, contextSentence);
+      const translation = await translateWithAiApi(
+        text,
+        provider,
+        apiKey,
+        model,
+        contextSentence,
+        lang.aiName,
+        'Turkish'
+      );
       return {
         translation,
         usedMode: provider === 'gemini' ? `Gemini (${model})` : `OpenAI (${model})`,
       };
     }
   }
-  const translation = await translateWithGoogleFree(text);
-  return { translation, usedMode: 'Ücretsiz Google Çeviri' };
+  const translation = await translateWithGoogleFree(text, lang.code, 'tr');
+  return { translation, usedMode: `Ücretsiz Google Çeviri (${lang.short} → TR)` };
+}
+
+export async function lookupPopupDictionary(
+  query: string,
+  direction: 'target-to-tr' | 'tr-to-target'
+): Promise<{ translation: string; usedMode: string; language: LearningLanguage }> {
+  const clean = query.trim();
+  if (!clean) {
+    throw new Error('Lütfen aramak istediğiniz kelimeyi yazın.');
+  }
+  const [lang, { provider, apiKey, model }] = await Promise.all([
+    getActiveLearningLanguage(),
+    getAiSettings(),
+  ]);
+  const sl = direction === 'target-to-tr' ? lang.code : 'tr';
+  const tl = direction === 'target-to-tr' ? 'tr' : lang.code;
+  const sourceName = direction === 'target-to-tr' ? lang.aiName : 'Turkish';
+  const targetName = direction === 'target-to-tr' ? 'Turkish' : lang.aiName;
+
+  if ((provider === 'gemini' || provider === 'openai') && apiKey) {
+    try {
+      const translation = await translateWithAiApi(
+        clean,
+        provider,
+        apiKey,
+        model,
+        undefined,
+        sourceName,
+        targetName
+      );
+      return {
+        translation,
+        usedMode: provider === 'gemini' ? `Gemini (${model})` : `OpenAI (${model})`,
+        language: lang,
+      };
+    } catch {
+      // Fall back to Google Free if AI call fails
+    }
+  }
+
+  const translation = await translateWithGoogleFree(clean, sl, tl);
+  return {
+    translation,
+    usedMode: 'Google Çeviri',
+    language: lang,
+  };
 }

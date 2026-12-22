@@ -23,9 +23,10 @@ import {
   toggleListemdeMi,
   updateWordExamples,
 } from '@/database/db';
-import { fetchOnlineExamples } from '@/services/exampleService';
+import { fetchOnlineExamples, lookupPopupDictionary } from '@/services/exampleService';
 import { OnlineExampleResult, WordType } from '@/types';
 import { useAppTheme } from '@/contexts/ThemeContext';
+import { useAppLanguage } from '@/contexts/LanguageContext';
 
 interface Props {
   direction: 'en-tr' | 'tr-en';
@@ -41,12 +42,12 @@ const MASTERY_LABELS = [
   { label: 'Öğrenildi', bg: '#dcfce7', color: '#15803d' },
 ];
 
-function speakEnglish(text: string) {
+function speakWord(text: string, speechLang = 'en-US') {
   if (!text) return;
   if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'en-US';
+    utter.lang = speechLang;
     utter.rate = 0.92;
     window.speechSynthesis.speak(utter);
   } else {
@@ -109,6 +110,7 @@ function buildHintMask(target: string, revealCount: number): string {
 export default function WordStudyView({ direction }: Props) {
   const router = useRouter();
   const { colors, isDark } = useAppTheme();
+  const { language } = useAppLanguage();
   const [order, setOrder] = useState<OrderMode>('oncelik');
   const [filterMode, setFilterMode] = useState<FilterMode>('tumu');
   const [studyMode, setStudyMode] = useState<'card' | 'write' | 'quiz'>('card');
@@ -151,6 +153,22 @@ export default function WordStudyView({ direction }: Props) {
   const [pickTrWord, setPickTrWord] = useState('');
   const [pickAddToList, setPickAddToList] = useState(true);
   const [pickSaving, setPickSaving] = useState(false);
+
+  // Popup Dictionary state
+  const [dictModalVisible, setDictModalVisible] = useState(false);
+  const [dictQuery, setDictQuery] = useState('');
+  const [dictDirection, setDictDirection] = useState<'target-to-tr' | 'tr-to-target'>(
+    direction === 'en-tr' ? 'target-to-tr' : 'tr-to-target'
+  );
+  const [dictLoading, setDictLoading] = useState(false);
+  const [dictError, setDictError] = useState<string | null>(null);
+  const [dictResult, setDictResult] = useState<{
+    query: string;
+    translation: string;
+    usedMode: string;
+    direction: 'target-to-tr' | 'tr-to-target';
+  } | null>(null);
+  const [dictAdding, setDictAdding] = useState(false);
 
   const fetchWords = useCallback(async () => {
     const [filtered, all] = await Promise.all([
@@ -257,13 +275,34 @@ export default function WordStudyView({ direction }: Props) {
       } else {
         setSessionStreak(0);
       }
-      const updatedStats = await recordWordReview(currentWord.id, known);
-      setWords((prev) =>
-        prev.map((w, i) => (i === currentIndex ? { ...w, ...updatedStats } : w))
-      );
-      goToIndex(currentIndex + 1);
+      const updatedStats = await recordWordReview(currentWord.id, known, true);
+      const shouldKeepInFilter =
+        (filterMode === 'tumu') ||
+        (filterMode === 'listemdekiler' && updatedStats.listemdeMi) ||
+        (filterMode === 'ogrenilmemis' && updatedStats.ustalikSeviyesi < 3) ||
+        (filterMode === 'ogrenilen' && updatedStats.ustalikSeviyesi >= 3);
+
+      if (!shouldKeepInFilter) {
+        const nextWords = words.filter((_, i) => i !== currentIndex);
+        setWords(nextWords);
+        setIsRevealed(false);
+        setSelectedChoice(null);
+        setTypedAnswer('');
+        setWriteChecked(null);
+        setHintLevel(0);
+        if (nextWords.length === 0) {
+          setCurrentIndex(0);
+        } else {
+          setCurrentIndex(currentIndex >= nextWords.length ? 0 : currentIndex);
+        }
+      } else {
+        setWords((prev) =>
+          prev.map((w, i) => (i === currentIndex ? { ...w, ...updatedStats } : w))
+        );
+        goToIndex(currentIndex + 1);
+      }
     },
-    [currentWord?.id, currentIndex, goToIndex]
+    [currentWord?.id, currentIndex, filterMode, words, goToIndex]
   );
 
   const handleCheckWrittenAnswer = async () => {
@@ -385,6 +424,54 @@ export default function WordStudyView({ direction }: Props) {
     setWords((prev) =>
       prev.map((w, i) => (i === currentIndex ? { ...w, listemdeMi: nextVal } : w))
     );
+  };
+
+  const handleLookupDictionary = async () => {
+    const q = dictQuery.trim();
+    if (!q) return;
+    setDictLoading(true);
+    setDictError(null);
+    try {
+      const res = await lookupPopupDictionary(q, dictDirection);
+      setDictResult({
+        query: q,
+        translation: res.translation,
+        usedMode: res.usedMode,
+        direction: dictDirection,
+      });
+    } catch (err: any) {
+      setDictError(err?.message || 'Çeviri yapılamadı.');
+    } finally {
+      setDictLoading(false);
+    }
+  };
+
+  const handleAddDictWordToList = async () => {
+    if (!dictResult) return;
+    setDictAdding(true);
+    try {
+      const targetWord =
+        dictResult.direction === 'target-to-tr' ? dictResult.query : dictResult.translation;
+      const turkishMeaning =
+        dictResult.direction === 'target-to-tr' ? dictResult.translation : dictResult.query;
+      await insertWord({
+        ingilizceKelime: targetWord,
+        ingilizceOrnekCumle: '',
+        turkceKarsiligi: turkishMeaning,
+        ornekCumleTurkcesi: '',
+        eklenmeTarihi: new Date().toISOString(),
+        listemdeMi: true,
+        ustalikSeviyesi: 0,
+        dogruSayisi: 0,
+        yanlisSayisi: 0,
+      });
+      await fetchWords();
+      Alert.alert('Eklendi', `"${targetWord}" kelimeler listenize eklendi.`);
+    } catch (e: any) {
+      Alert.alert('Hata', e?.message || 'Kelime eklenemedi.');
+    } finally {
+      setDictAdding(false);
+    }
   };
 
   const handleOpenOnlineExamples = async () => {
@@ -513,7 +600,7 @@ export default function WordStudyView({ direction }: Props) {
         <View style={{ flex: 1, marginRight: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <Text style={[styles.screenTitle, { color: colors.text }]}>
-              {direction === 'en-tr' ? 'İngilizce → Türkçe' : 'Türkçe → İngilizce'}
+              {direction === 'en-tr' ? `${language.name} → Türkçe` : `Türkçe → ${language.name}`}
             </Text>
             {sessionStreak >= 2 && (
               <View style={[styles.streakPill, isDark && { backgroundColor: '#451a03', borderColor: '#b45309' }]}>
@@ -528,7 +615,25 @@ export default function WordStudyView({ direction }: Props) {
               : 'Kayıtlı kelime bulunamadı'}
           </Text>
         </View>
-        <View style={[styles.modePill, { backgroundColor: isDark ? '#1e293b' : '#e2e8f0' }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TouchableOpacity
+            style={[
+              styles.dictIconBtn,
+              {
+                backgroundColor: isDark ? '#1e293b' : '#ffffff',
+                borderColor: colors.border,
+              },
+            ]}
+            onPress={() => {
+              setDictDirection(direction === 'en-tr' ? 'target-to-tr' : 'tr-to-target');
+              setDictError(null);
+              setDictModalVisible(true);
+            }}
+            accessibilityLabel="Hızlı Sözlük"
+          >
+            <Ionicons name="book-outline" size={18} color={isDark ? '#60a5fa' : '#2563eb'} />
+          </TouchableOpacity>
+          <View style={[styles.modePill, { backgroundColor: isDark ? '#1e293b' : '#e2e8f0' }]}>
           <TouchableOpacity
             style={[styles.modeBtn, studyMode === 'card' && [styles.modeBtnActive, isDark && { backgroundColor: '#334155' }]]}
             onPress={() => {
@@ -593,6 +698,7 @@ export default function WordStudyView({ direction }: Props) {
               Test
             </Text>
           </TouchableOpacity>
+        </View>
         </View>
       </View>
 
@@ -676,7 +782,7 @@ export default function WordStudyView({ direction }: Props) {
           <Ionicons name="book-outline" size={44} color="#94a3b8" />
           <Text style={[styles.emptyTitle, { color: colors.text }]}>Bu filtrede kelime yok</Text>
           <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-            "Kelimeler" veya "Excel" sekmesinden kelime ekleyebilir ya da filtreyi değiştirebilirsiniz.
+            "Kelimeler" veya "Ayarlar" sekmesinden kelime ekleyebilir ya da filtreyi değiştirebilirsiniz.
           </Text>
         </View>
       ) : (
@@ -690,7 +796,7 @@ export default function WordStudyView({ direction }: Props) {
             <View style={styles.cardTools}>
               <TouchableOpacity
                 style={[styles.iconCircle, { backgroundColor: colors.cardAlt }]}
-                onPress={() => speakEnglish(currentWord.ingilizceKelime)}
+                onPress={() => speakWord(currentWord.ingilizceKelime, language.speechLang)}
               >
                 <Ionicons name="volume-high-outline" size={16} color={isDark ? '#60a5fa' : '#2563eb'} />
               </TouchableOpacity>
@@ -722,14 +828,7 @@ export default function WordStudyView({ direction }: Props) {
                   <Text style={[styles.promptSentence, { color: colors.textMuted }]}>{promptSentence}</Text>
                 )}
 
-                {!isRevealed ? (
-                  <View style={styles.revealHint}>
-                    <Ionicons name="eye-outline" size={14} color={isDark ? '#60a5fa' : '#2563eb'} />
-                    <Text style={[styles.revealHintText, isDark && { color: '#60a5fa' }]}>
-                      Anlamı görmek için dokunun
-                    </Text>
-                  </View>
-                ) : (
+                {isRevealed && (
                   <View style={[styles.answerBox, { borderTopColor: colors.border }]}>
                     <Text style={[styles.answerWord, isDark && { color: '#4ade80' }]}>{answerText}</Text>
                     {!!answerSentence && (
@@ -774,7 +873,7 @@ export default function WordStudyView({ direction }: Props) {
                 value={typedAnswer}
                 onChangeText={setTypedAnswer}
                 placeholder={
-                  direction === 'en-tr' ? 'Türkçe karşılığını yazın...' : 'İngilizce karşılığını yazın...'
+                  direction === 'en-tr' ? 'Türkçe karşılığını yazın...' : `${language.name} karşılığını yazın...`
                 }
                 placeholderTextColor={colors.textMuted}
                 autoCapitalize="none"
@@ -866,7 +965,7 @@ export default function WordStudyView({ direction }: Props) {
               <Ionicons name="help-circle-outline" size={44} color={isDark ? '#60a5fa' : '#2563eb'} />
               <Text style={[styles.quizStartTitle, { color: colors.text }]}>Test Modu</Text>
               <Text style={[styles.quizStartDesc, { color: colors.textMuted }]}>
-                {words.length} kelime hazır ({direction === 'en-tr' ? 'İngilizce → Türkçe' : 'Türkçe → İngilizce'}).
+                {words.length} kelime hazır ({direction === 'en-tr' ? `${language.name} → Türkçe` : `Türkçe → ${language.name}`}).
                 Teste başladığınızda doğru/yanlış sayaçları sıfırlanır ve test sonunda geçmişe kaydedilir.
               </Text>
               <TouchableOpacity style={styles.quizStartBtn} onPress={handleStartQuiz}>
@@ -979,21 +1078,7 @@ export default function WordStudyView({ direction }: Props) {
             </View>
           )}
 
-          {/* Online Örnek Cümle Butonu */}
-          <TouchableOpacity
-            style={[
-              styles.onlineBtn,
-              isDark && { backgroundColor: '#2e1065', borderColor: '#5b21b6' },
-            ]}
-            onPress={handleOpenOnlineExamples}
-          >
-            <Ionicons name="sparkles-outline" size={18} color={isDark ? '#c4b5fd' : '#7c3aed'} />
-            <Text style={[styles.onlineBtnText, isDark && { color: '#ddd6fe' }]}>
-              Online Örnek Cümle Öner
-            </Text>
-          </TouchableOpacity>
-
-          {/* Önceki / Sonraki */}
+          {/* Önceki / Örnek Cümle Öner / Sonraki */}
           <View style={styles.navRow}>
             <TouchableOpacity
               style={[styles.navBtn, { backgroundColor: colors.cardAlt, borderWidth: 1, borderColor: colors.border }]}
@@ -1001,6 +1086,16 @@ export default function WordStudyView({ direction }: Props) {
             >
               <Ionicons name="chevron-back" size={18} color={colors.textSub} />
               <Text style={[styles.navBtnText, { color: colors.textSub }]}>Önceki</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.onlineCompactBtn,
+                isDark && { backgroundColor: '#2e1065', borderColor: '#5b21b6' },
+              ]}
+              onPress={handleOpenOnlineExamples}
+              accessibilityLabel="Online Örnek Cümle Öner"
+            >
+              <Ionicons name="sparkles-outline" size={18} color={isDark ? '#c4b5fd' : '#7c3aed'} />
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.navBtn, { backgroundColor: colors.cardAlt, borderWidth: 1, borderColor: colors.border }]}
@@ -1012,11 +1107,12 @@ export default function WordStudyView({ direction }: Props) {
           </View>
 
           {studyMode === 'card' && (
-            <View style={styles.reviewRow}>
+            <View style={[styles.reviewRow, { justifyContent: 'space-between' }]}>
               <TouchableOpacity
                 style={[
                   styles.reviewBtn,
                   styles.reviewAgainBtn,
+                  { flex: 0, width: '38%' },
                   isDark && { backgroundColor: '#450a0a', borderColor: '#991b1b' },
                 ]}
                 onPress={() => handleReview(false)}
@@ -1025,7 +1121,7 @@ export default function WordStudyView({ direction }: Props) {
                 <Text style={[styles.reviewAgainText, isDark && { color: '#fca5a5' }]}>Tekrar Et</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.reviewBtn, styles.reviewKnownBtn]}
+                style={[styles.reviewBtn, styles.reviewKnownBtn, { flex: 0, width: '38%' }]}
                 onPress={() => handleReview(true)}
               >
                 <Ionicons name="checkmark-circle" size={18} color="#fff" />
@@ -1121,7 +1217,7 @@ export default function WordStudyView({ direction }: Props) {
                     >
                       <View style={styles.exampleTop}>
                         <Text style={[styles.exampleSource, { color: colors.textMuted }]}>{ex.source}</Text>
-                        <TouchableOpacity onPress={() => speakEnglish(ex.english)}>
+                        <TouchableOpacity onPress={() => speakWord(ex.english, language.speechLang)}>
                           <Ionicons name="volume-high-outline" size={18} color={isDark ? '#60a5fa' : '#2563eb'} />
                         </TouchableOpacity>
                       </View>
@@ -1191,7 +1287,7 @@ export default function WordStudyView({ direction }: Props) {
                     <Text style={styles.pickTrHint}>Cümle çevirisi: {pickExample.turkish}</Text>
                   )}
 
-                  <Text style={styles.pickInputLabel}>İngilizce Kelime / İfade *</Text>
+                  <Text style={styles.pickInputLabel}>{language.name} Kelime / İfade *</Text>
                   <TextInput
                     style={styles.pickInput}
                     value={pickEnWord}
@@ -1226,6 +1322,153 @@ export default function WordStudyView({ direction }: Props) {
                 </View>
               )}
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+      {/* Hızlı Sözlük Popup Modalı */}
+      <Modal
+        visible={dictModalVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setDictModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={[styles.modalTitle, { color: colors.text }]}>Hızlı Sözlük</Text>
+                <Text style={[styles.modalSub, { color: isDark ? '#93c5fd' : '#2563eb' }]}>
+                  {language.name} ↔ Türkçe
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setDictModalVisible(false)}>
+                <Ionicons name="close" size={24} color={colors.textSub} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.dictDirRow}>
+              <TouchableOpacity
+                style={[
+                  styles.dictDirChip,
+                  { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                  dictDirection === 'target-to-tr' && styles.chipActive,
+                ]}
+                onPress={() => setDictDirection('target-to-tr')}
+              >
+                <Text
+                  style={[
+                    styles.dictDirText,
+                    { color: colors.textSub },
+                    dictDirection === 'target-to-tr' && styles.chipTextActive,
+                  ]}
+                >
+                  {language.short} → TR
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.dictDirChip,
+                  { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                  dictDirection === 'tr-to-target' && styles.chipActive,
+                ]}
+                onPress={() => setDictDirection('tr-to-target')}
+              >
+                <Text
+                  style={[
+                    styles.dictDirText,
+                    { color: colors.textSub },
+                    dictDirection === 'tr-to-target' && styles.chipTextActive,
+                  ]}
+                >
+                  TR → {language.short}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.dictSearchRow}>
+              <TextInput
+                style={[
+                  styles.dictInput,
+                  { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                ]}
+                value={dictQuery}
+                onChangeText={setDictQuery}
+                placeholder={
+                  dictDirection === 'target-to-tr'
+                    ? `${language.name} kelime veya ifade...`
+                    : 'Türkçe kelime veya ifade...'
+                }
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+                returnKeyType="search"
+                onSubmitEditing={handleLookupDictionary}
+              />
+              <TouchableOpacity
+                style={styles.dictSearchBtn}
+                onPress={handleLookupDictionary}
+                disabled={dictLoading}
+              >
+                {dictLoading ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Ionicons name="search" size={18} color="#fff" />
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {dictError && (
+              <View
+                style={[
+                  styles.errorCard,
+                  isDark && { backgroundColor: '#450a0a', borderColor: '#991b1b' },
+                ]}
+              >
+                <Text style={[styles.errorText, isDark && { color: '#fca5a5' }]}>{dictError}</Text>
+              </View>
+            )}
+
+            {dictResult && (
+              <View
+                style={[
+                  styles.dictResultBox,
+                  { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.dictResultTop}>
+                  <Text style={[styles.dictResultMode, { color: colors.textMuted }]}>
+                    {dictResult.usedMode}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      speakWord(
+                        dictResult.direction === 'target-to-tr'
+                          ? dictResult.query
+                          : dictResult.translation,
+                        language.speechLang
+                      )
+                    }
+                  >
+                    <Ionicons name="volume-high-outline" size={20} color={isDark ? '#60a5fa' : '#2563eb'} />
+                  </TouchableOpacity>
+                </View>
+                <Text style={[styles.dictResultSource, { color: colors.textSub }]}>
+                  {dictResult.query}
+                </Text>
+                <Text style={[styles.dictResultTarget, { color: isDark ? '#4ade80' : '#15803d' }]}>
+                  {dictResult.translation}
+                </Text>
+                <TouchableOpacity
+                  style={styles.dictAddBtn}
+                  onPress={handleAddDictWordToList}
+                  disabled={dictAdding}
+                >
+                  <Ionicons name="add-circle-outline" size={16} color="#fff" />
+                  <Text style={styles.dictAddBtnText}>
+                    {dictAdding ? 'Ekleniyor...' : 'Kelimelerime Ekle'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -1421,7 +1664,7 @@ const styles = StyleSheet.create({
     borderColor: '#ddd6fe',
   },
   onlineBtnText: { color: '#6d28d9', fontWeight: '700', fontSize: 14 },
-  navRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  navRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
   navBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -1637,5 +1880,97 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: 'center',
     marginTop: 2,
+  },
+  dictIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  onlineCompactBtn: {
+    width: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#f5f3ff',
+    borderWidth: 1,
+    borderColor: '#ddd6fe',
+  },
+  dictDirRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  dictDirChip: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  dictDirText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  dictSearchRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  dictInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+  },
+  dictSearchBtn: {
+    width: 46,
+    borderRadius: 10,
+    backgroundColor: '#2563eb',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dictResultBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 14,
+    gap: 8,
+  },
+  dictResultTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  dictResultMode: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  dictResultSource: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  dictResultTarget: {
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  dictAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#16a34a',
+    borderRadius: 10,
+    paddingVertical: 9,
+    marginTop: 4,
+  },
+  dictAddBtnText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 13,
   },
 });

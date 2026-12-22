@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/contexts/ThemeContext';
+import { useAppLanguage } from '@/contexts/LanguageContext';
 import {
   deleteReaderDocument,
   deleteWord,
@@ -89,7 +90,8 @@ function cleanTokenText(tok: string): string {
 export default function OkuyucuScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
+  const { language } = useAppLanguage();
   const [doc, setDoc] = useState<ReaderDocumentType | null>(null);
   const [pages, setPages] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1); // 1-based
@@ -545,16 +547,16 @@ export default function OkuyucuScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.toolBtn}
+              style={[styles.toolBtn, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}
               onPress={async () => {
                 const allRecent = await getRecentReaderDocuments();
                 setRecentDocs(allRecent);
                 setRecentModalVisible(true);
               }}
             >
-              <Ionicons name="time-outline" size={17} color="#334155" />
+              <Ionicons name="time-outline" size={17} color={colors.textSub} />
               {recentDocs.length > 0 && (
-                <Text style={styles.toolBadge}>{recentDocs.length}</Text>
+                <Text style={[styles.toolBadge, isDark && { color: '#60a5fa' }]}>{recentDocs.length}</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -564,40 +566,44 @@ export default function OkuyucuScreen() {
               <TouchableOpacity
                 style={[
                   styles.toolBtn,
-                  prefs.highlightWords && styles.toolBtnActive,
+                  { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                  prefs.highlightWords && (isDark ? { backgroundColor: '#451a03', borderColor: '#b45309' } : styles.toolBtnActive),
                 ]}
                 onPress={() => updatePrefs({ highlightWords: !prefs.highlightWords })}
               >
                 <Ionicons
                   name="color-wand-outline"
                   size={17}
-                  color={prefs.highlightWords ? '#b45309' : '#475569'}
-                />
-              </TouchableOpacity>
-
-              <TouchableOpacity style={styles.toolBtn} onPress={handleToggleBookmark}>
-                <Ionicons
-                  name={isCurrentBookmarked ? 'bookmark' : 'bookmark-outline'}
-                  size={18}
-                  color={isCurrentBookmarked ? '#d97706' : '#475569'}
+                  color={prefs.highlightWords ? (isDark ? '#fcd34d' : '#b45309') : colors.textMuted}
                 />
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.toolBtn}
+                style={[styles.toolBtn, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}
+                onPress={handleToggleBookmark}
+              >
+                <Ionicons
+                  name={isCurrentBookmarked ? 'bookmark' : 'bookmark-outline'}
+                  size={18}
+                  color={isCurrentBookmarked ? '#d97706' : colors.textMuted}
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.toolBtn, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}
                 onPress={() => setBookmarksVisible(true)}
               >
-                <Ionicons name="bookmarks-outline" size={17} color="#1d4ed8" />
+                <Ionicons name="bookmarks-outline" size={17} color={isDark ? '#60a5fa' : '#1d4ed8'} />
                 {bookmarks.length > 0 && (
-                  <Text style={styles.toolBadge}>{bookmarks.length}</Text>
+                  <Text style={[styles.toolBadge, isDark && { color: '#60a5fa' }]}>{bookmarks.length}</Text>
                 )}
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.toolBtn}
+                style={[styles.toolBtn, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}
                 onPress={() => setAppearanceVisible((v) => !v)}
               >
-                <Ionicons name="text-outline" size={18} color="#334155" />
+                <Ionicons name="text-outline" size={18} color={colors.textSub} />
               </TouchableOpacity>
             </View>
           )}
@@ -606,9 +612,9 @@ export default function OkuyucuScreen() {
 
       {/* Görünüm Ayarları Paneli */}
       {!focusMode && appearanceVisible && doc && (
-        <View style={styles.appearancePanel}>
+        <View style={[styles.appearancePanel, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
           <View style={styles.prefRow}>
-            <Text style={styles.prefLabel}>Yazı Boyutu ({prefs.fontSize})</Text>
+            <Text style={[styles.prefLabel, { color: colors.textSub }]}>Yazı Boyutu ({prefs.fontSize})</Text>
             <View style={styles.fontSizeBtns}>
               <TouchableOpacity
                 style={styles.sizeBtn}
@@ -691,9 +697,9 @@ export default function OkuyucuScreen() {
       {/* Boş Ekran veya Okuma Alanı */}
       {!doc ? (
         <View style={styles.emptyBox}>
-          <Ionicons name="book-outline" size={58} color="#94a3b8" />
-          <Text style={styles.emptyTitle}>E-Kitap / Word Okuyucu</Text>
-          <Text style={styles.emptyDesc}>
+          <Ionicons name="book-outline" size={58} color={colors.textMuted} />
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>E-Kitap / Word Okuyucu</Text>
+          <Text style={[styles.emptyDesc, { color: colors.textSub }]}>
             Cihazınızdan bir Word (.docx), PDF veya metin (.txt) dosyası yükleyin. Sayfalar arasında gezebilir, istediğiniz kelime/cümleyi işaretleyip çevirebilir ve sözlüğünüze ekleyebilirsiniz.
           </Text>
           <TouchableOpacity style={styles.bigOpenBtn} onPress={handleOpenDocument}>
@@ -715,11 +721,11 @@ export default function OkuyucuScreen() {
       ) : (
         <>
           {!focusMode && (
-            <View style={styles.docBanner}>
-              <Text style={styles.docTitle} numberOfLines={1}>
+            <View style={[styles.docBanner, { backgroundColor: isDark ? '#1e293b' : '#e2e8f0' }]}>
+              <Text style={[styles.docTitle, { color: colors.text }]} numberOfLines={1}>
                 {doc.dosyaAdi}
               </Text>
-              <Text style={styles.docHint}>Kelime veya cümle seçmek için dokunun</Text>
+              <Text style={[styles.docHint, { color: colors.textMuted }]}>Kelime veya cümle seçmek için dokunun</Text>
             </View>
           )}
 
@@ -831,7 +837,7 @@ export default function OkuyucuScreen() {
                 disabled={currentPage <= 1}
                 onPress={() => goToPage(currentPage - 1)}
               >
-                <Ionicons name="chevron-back" size={24} color="#0f172a" />
+                <Ionicons name="chevron-back" size={18} color="rgba(15, 23, 42, 0.72)" />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -855,7 +861,7 @@ export default function OkuyucuScreen() {
                 disabled={currentPage >= pages.length}
                 onPress={() => goToPage(currentPage + 1)}
               >
-                <Ionicons name="chevron-forward" size={24} color="#0f172a" />
+                <Ionicons name="chevron-forward" size={18} color="rgba(15, 23, 42, 0.72)" />
               </TouchableOpacity>
             </View>
           )}
@@ -895,22 +901,23 @@ export default function OkuyucuScreen() {
         onRequestClose={() => setJumpModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.smallModalCard}>
-            <Text style={styles.modalTitle}>Sayfaya Atla (1 - {pages.length})</Text>
+          <View style={[styles.smallModalCard, { backgroundColor: colors.card }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Sayfaya Atla (1 - {pages.length})</Text>
             <TextInput
-              style={styles.modalInput}
+              style={[styles.modalInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
               keyboardType="number-pad"
               value={jumpInput}
               onChangeText={setJumpInput}
               placeholder="Sayfa numarası..."
+              placeholderTextColor={colors.textMuted}
               autoFocus
             />
             <View style={styles.modalBtnRow}>
               <TouchableOpacity
-                style={styles.modalCancelBtn}
+                style={[styles.modalCancelBtn, { backgroundColor: colors.cardAlt }]}
                 onPress={() => setJumpModalVisible(false)}
               >
-                <Text style={styles.modalCancelText}>İptal</Text>
+                <Text style={[styles.modalCancelText, { color: colors.textSub }]}>İptal</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.modalOkBtn} onPress={handleJumpSubmit}>
                 <Text style={styles.modalOkText}>Git</Text>
@@ -928,16 +935,16 @@ export default function OkuyucuScreen() {
         onRequestClose={() => setBookmarksVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.listModalCard}>
+          <View style={[styles.listModalCard, { backgroundColor: colors.card }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Kitap Ayraçları</Text>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Kitap Ayraçları</Text>
               <TouchableOpacity onPress={() => setBookmarksVisible(false)}>
-                <Ionicons name="close" size={22} color="#475569" />
+                <Ionicons name="close" size={22} color={colors.textSub} />
               </TouchableOpacity>
             </View>
             <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: 8 }}>
               {bookmarks.length === 0 ? (
-                <Text style={styles.emptyBookmarkText}>
+                <Text style={[styles.emptyBookmarkText, { color: colors.textMuted }]}>
                   Henüz eklenmiş kitap ayracı yok. Sağ üstteki ayraç simgesine dokunarak bulunduğunuz sayfayı kaydedebilirsiniz.
                 </Text>
               ) : (
@@ -946,7 +953,8 @@ export default function OkuyucuScreen() {
                     key={bm.id ?? bm.sayfaNo}
                     style={[
                       styles.bookmarkItem,
-                      bm.sayfaNo === currentPage && styles.bookmarkItemActive,
+                      { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                      bm.sayfaNo === currentPage && (isDark ? { backgroundColor: '#1e3a8a', borderColor: '#3b82f6' } : styles.bookmarkItemActive),
                     ]}
                     onPress={() => {
                       setBookmarksVisible(false);
@@ -955,10 +963,10 @@ export default function OkuyucuScreen() {
                   >
                     <View style={styles.bookmarkPageBadge}>
                       <Ionicons name="bookmark" size={14} color="#d97706" />
-                      <Text style={styles.bookmarkPageText}>Sayfa {bm.sayfaNo}</Text>
+                      <Text style={[styles.bookmarkPageText, { color: colors.text }]}>Sayfa {bm.sayfaNo}</Text>
                     </View>
                     {!!bm.notMetni && (
-                      <Text style={styles.bookmarkSnippet} numberOfLines={2}>
+                      <Text style={[styles.bookmarkSnippet, { color: colors.textSub }]} numberOfLines={2}>
                         {bm.notMetni}...
                       </Text>
                     )}
@@ -978,31 +986,39 @@ export default function OkuyucuScreen() {
         onRequestClose={() => setAddModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.listModalCard}>
+          <View style={[styles.listModalCard, { backgroundColor: colors.card }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Sözlüğe Ekle</Text>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Sözlüğe Ekle</Text>
               <TouchableOpacity onPress={() => setAddModalVisible(false)}>
-                <Ionicons name="close" size={22} color="#475569" />
+                <Ionicons name="close" size={22} color={colors.textSub} />
               </TouchableOpacity>
             </View>
             <ScrollView contentContainerStyle={{ gap: 10 }}>
-              <Text style={styles.inputLabel}>İngilizce Kelime / Cümle *</Text>
-              <TextInput style={styles.modalInput} value={addEn} onChangeText={setAddEn} />
-
-              <Text style={styles.inputLabel}>Türkçe Karşılığı *</Text>
-              <TextInput style={styles.modalInput} value={addTr} onChangeText={setAddTr} />
-
-              <Text style={styles.inputLabel}>İngilizce Örnek Cümle</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSub }]}>{language.name} Kelime / Cümle *</Text>
               <TextInput
-                style={styles.modalInput}
+                style={[styles.modalInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
+                value={addEn}
+                onChangeText={setAddEn}
+              />
+
+              <Text style={[styles.inputLabel, { color: colors.textSub }]}>Türkçe Karşılığı *</Text>
+              <TextInput
+                style={[styles.modalInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
+                value={addTr}
+                onChangeText={setAddTr}
+              />
+
+              <Text style={[styles.inputLabel, { color: colors.textSub }]}>{language.name} Örnek Cümle</Text>
+              <TextInput
+                style={[styles.modalInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
                 value={addExampleEn}
                 onChangeText={setAddExampleEn}
                 multiline
               />
 
-              <Text style={styles.inputLabel}>Örnek Cümle Türkçesi (İsteğe bağlı)</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSub }]}>Örnek Cümle Türkçesi (İsteğe bağlı)</Text>
               <TextInput
-                style={styles.modalInput}
+                style={[styles.modalInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
                 value={addExampleTr}
                 onChangeText={setAddExampleTr}
                 multiline
@@ -1030,16 +1046,16 @@ export default function OkuyucuScreen() {
         onRequestClose={() => setRecentModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.listModalCard}>
+          <View style={[styles.listModalCard, { backgroundColor: colors.card }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Son Açılan Dosyalar</Text>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Son Açılan Dosyalar</Text>
               <TouchableOpacity onPress={() => setRecentModalVisible(false)}>
-                <Ionicons name="close" size={22} color="#475569" />
+                <Ionicons name="close" size={22} color={colors.textSub} />
               </TouchableOpacity>
             </View>
             <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>
               {recentDocs.length === 0 ? (
-                <Text style={styles.emptyBookmarkText}>
+                <Text style={[styles.emptyBookmarkText, { color: colors.textMuted }]}>
                   Henüz açılmış bir dosya yok. Word, PDF veya metin dosyası açtığınızda burada listelenir.
                 </Text>
               ) : (
@@ -1048,7 +1064,11 @@ export default function OkuyucuScreen() {
                   return (
                     <View
                       key={item.id ?? item.dosyaAdi}
-                      style={[styles.recentItemRow, isCurrent && styles.recentItemRowActive]}
+                      style={[
+                        styles.recentItemRow,
+                        { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                        isCurrent && (isDark ? { backgroundColor: '#1e3a8a', borderColor: '#3b82f6' } : styles.recentItemRowActive),
+                      ]}
                     >
                       <TouchableOpacity
                         style={styles.recentItemMain}
@@ -1061,13 +1081,17 @@ export default function OkuyucuScreen() {
                             color={isCurrent ? '#1d4ed8' : '#475569'}
                           />
                           <Text
-                            style={[styles.recentItemTitle, isCurrent && styles.recentItemTitleActive]}
+                            style={[
+                              styles.recentItemTitle,
+                              { color: colors.text },
+                              isCurrent && (isDark ? { color: '#93c5fd' } : styles.recentItemTitleActive),
+                            ]}
                             numberOfLines={1}
                           >
                             {item.dosyaAdi}
                           </Text>
                         </View>
-                        <Text style={styles.recentItemMeta}>
+                        <Text style={[styles.recentItemMeta, { color: colors.textMuted }]}>
                           Sayfa {item.sonSayfa || 1} • {formatDocDate(item.guncellemeTarihi)}
                         </Text>
                       </TouchableOpacity>
@@ -1286,14 +1310,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: 'rgba(226, 232, 240, 0.88)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(148, 163, 184, 0.85)',
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: 'rgba(226, 232, 240, 0.45)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.45)',
   },
-  pagerBtnDisabled: { opacity: 0.35 },
+  pagerBtnDisabled: { opacity: 0.25 },
   pageIndicatorBtn: {
     flexDirection: 'row',
     alignItems: 'center',

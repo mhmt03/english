@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { TextInput, StyleSheet, TextInputProps, View, Text } from 'react-native';
+import { useAppTheme } from '@/contexts/ThemeContext';
 
 /**
  * CustomTextInput İçin Özellikler:
@@ -12,21 +13,27 @@ interface CustomTextInputProps extends TextInputProps {
 }
 
 const CustomTextInput: React.FC<CustomTextInputProps> = ({ label, style, ...props }) => {
+    const { colors } = useAppTheme();
     return (
         // En dış kapsayıcı
         <View style={styles.container}>
             {/* Eğer label (başlık) verildiyse bunu çiz */}
-            {label && <Text style={styles.label}>{label}</Text>}
+            {label && <Text style={[styles.label, { color: colors.textSub }]}>{label}</Text>}
 
             {/* TextInput: React Native'in standart yazı girme veya gösterme elemanı */}
             <TextInput
                 {...props}
                 style={[
                     styles.input,
-                    props.editable === false ? styles.readonlyInput : null,
+                    {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                    },
+                    props.editable === false ? [styles.readonlyInput, { backgroundColor: colors.cardAlt, color: colors.textMuted }] : null,
                     style
                 ]}
-                placeholderTextColor="#7f8c8d"
+                placeholderTextColor={colors.textMuted}
                 multiline={true}
                 numberOfLines={props.numberOfLines || 1}
                 textAlignVertical="top"

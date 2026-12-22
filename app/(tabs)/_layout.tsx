@@ -4,9 +4,11 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { useAppTheme } from '@/contexts/ThemeContext';
+import { useAppLanguage } from '@/contexts/LanguageContext';
 
 export default function TabLayout() {
   const { colors, isDark } = useAppTheme();
+  const { language } = useAppLanguage();
 
   return (
     <Tabs
@@ -22,20 +24,20 @@ export default function TabLayout() {
         }
       }}>
 
-      {/* 1. Sekme: Ing - Tr (Ana Sayfa -> index) */}
+      {/* 1. Sekme: Dil - Tr (Ana Sayfa -> index) */}
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Ing-Tr',
+          title: `${language.short}-Tr`,
           tabBarIcon: ({ color }) => <Ionicons name="language" size={24} color={color as any} />,
         }}
       />
 
-      {/* 2. Sekme: Tr - Ing */}
+      {/* 2. Sekme: Tr - Dil */}
       <Tabs.Screen
         name="tr-ing"
         options={{
-          title: 'Tr-Ing',
+          title: `Tr-${language.short}`,
           tabBarIcon: ({ color }) => <Ionicons name="swap-horizontal" size={24} color={color as any} />,
         }}
       />
@@ -49,12 +51,11 @@ export default function TabLayout() {
         }}
       />
 
-      {/* 4. Sekme: Excel İçe/Dışa Aktarma Sayfası */}
+      {/* Excel sekmesi ana sekme çubuğundan kaldırıldı; Ayarlar içine taşındı */}
       <Tabs.Screen
         name="excel"
         options={{
-          title: 'Excel',
-          tabBarIcon: ({ color }) => <Ionicons name="document-text" size={24} color={color as any} />,
+          href: null,
         }}
       />
 

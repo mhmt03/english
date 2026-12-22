@@ -12,7 +12,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
-import { clearTestSessions, getTestSessions, getWords, resetAllProgress } from '@/database/db';
+import { clearAndInsertWords, clearTestSessions, getTestSessions, getWords, resetAllProgress } from '@/database/db';
+import { exportWordsToExcel, importWordsFromExcel } from '@/utils/excelUtils';
+import { LEARNING_LANGUAGES } from '@/constants/languages';
+import { useAppLanguage } from '@/contexts/LanguageContext';
 import {
   fetchAvailableModels,
   getAiSettings,
@@ -28,7 +31,9 @@ import { AiModelOption, AiProviderType, ReaderTranslateMode, ReaderViewMode, Tes
 import { AppThemeMode, useAppTheme } from '@/contexts/ThemeContext';
 
 export default function AyarlarScreen() {
-  const { themeMode, setThemeMode, colors } = useAppTheme();
+  const { themeMode, setThemeMode, colors, isDark } = useAppTheme();
+  const { language, setLanguageCode } = useAppLanguage();
+  const [excelLoading, setExcelLoading] = useState(false);
   const [provider, setProvider] = useState<AiProviderType>('free');
   const [apiKey, setApiKey] = useState('');
   const [selectedModel, setSelectedModel] = useState('');
@@ -202,6 +207,55 @@ export default function AyarlarScreen() {
     );
   };
 
+  const handleExcelExport = async () => {
+    try {
+      setExcelLoading(true);
+      const words = await getWords('sirayla');
+      if (words.length === 0) {
+        Alert.alert('Bilgi', 'Veritabanınız boş. İndirilecek kelime bulunamadı.');
+        return;
+      }
+      await exportWordsToExcel(words);
+      Alert.alert('Başarılı', 'Kelimeler başarıyla dışa aktarıldı / paylaşıldı.');
+    } catch (error) {
+      Alert.alert('Hata', 'Dışa aktarma işlemi başarısız oldu.');
+      console.error(error);
+    } finally {
+      setExcelLoading(false);
+    }
+  };
+
+  const handleExcelImport = () => {
+    Alert.alert(
+      'Emin misiniz?',
+      "Excel yüklendiğinde mevcut veritabanınızdaki TÜM kelimeler silinecek ve sadece Excel'deki kelimeler kalacaktır. Bu işlem geri alınamaz.",
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Yükle',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setExcelLoading(true);
+              const newWords = await importWordsFromExcel();
+              if (!newWords || newWords.length === 0) {
+                return;
+              }
+              await clearAndInsertWords(newWords);
+              await loadAll();
+              Alert.alert('Başarılı', `${newWords.length} adet kelime veritabanına eklendi.`);
+            } catch (error) {
+              Alert.alert('Hata', 'İçe aktarma işlemi başarısız oldu. Lütfen doğru formatta bir Excel kullandığınızdan emin olun.');
+              console.error(error);
+            } finally {
+              setExcelLoading(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const formatSessionDate = (iso: string) => {
     try {
       const d = new Date(iso);
@@ -253,30 +307,98 @@ export default function AyarlarScreen() {
         </View>
       </View>
 
+      {/* Öğrenilen Dil Seçimi */}
+      <View style={[styles.card, { backgroundColor: colors.card }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Öğrenilen Dil (Çeviri & AI Dili)</Text>
+        <Text style={[styles.cardDesc, { color: colors.textSub }]}>
+          Uygulama arayüzü Türkçe kalır; yapay zeka örnek cümleleri, okuyucu çevirisi ve hızlı sözlük seçtiğiniz dile göre çalışır.
+        </Text>
+        <View style={styles.providerRow}>
+          {LEARNING_LANGUAGES.map((lang) => (
+            <TouchableOpacity
+              key={lang.code}
+              style={[
+                styles.providerChip,
+                { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                language.code === lang.code && styles.providerChipActive,
+              ]}
+              onPress={() => setLanguageCode(lang.code)}
+            >
+              <Text
+                style={[
+                  styles.providerChipText,
+                  { color: colors.textSub },
+                  language.code === lang.code && styles.providerChipTextActive,
+                ]}
+              >
+                {lang.name}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
+      {/* Excel İşlemleri */}
+      <View style={[styles.card, { backgroundColor: colors.card }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Excel İçe / Dışa Aktarma</Text>
+        <Text style={[styles.cardDesc, { color: colors.textSub }]}>
+          Kelime listenizi Excel dosyası olarak indirebilir veya kendi hazırladığınız Excel dosyasını yükleyebilirsiniz.
+          {'\n'}
+          <Text style={{ fontWeight: '700', color: isDark ? '#fca5a5' : '#c0392b' }}>
+            DİKKAT: Excel yükleme işlemi mevcut tüm kelimelerin üzerine yazar.
+          </Text>
+        </Text>
+        <View style={styles.btnRow}>
+          <TouchableOpacity
+            style={[styles.saveBtn, { backgroundColor: '#2563eb' }]}
+            onPress={handleExcelExport}
+            disabled={excelLoading}
+          >
+            {excelLoading ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Ionicons name="cloud-download-outline" size={18} color="#fff" />
+            )}
+            <Text style={styles.saveBtnText}>Kelimeleri İndir</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.saveBtn, { backgroundColor: '#dc2626' }]}
+            onPress={handleExcelImport}
+            disabled={excelLoading}
+          >
+            <Ionicons name="cloud-upload-outline" size={18} color="#fff" />
+            <Text style={styles.saveBtnText}>Excel Yükle</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
       {/* İstatistik Kartı */}
       <View style={[styles.card, { backgroundColor: colors.card }]}>
         <Text style={[styles.cardTitle, { color: colors.text }]}>Öğrenme İstatistikleri</Text>
         <View style={styles.statsGrid}>
-          <View style={styles.statBox}>
-            <Text style={styles.statVal}>{stats.total}</Text>
-            <Text style={styles.statLbl}>Toplam Kelime</Text>
+          <View style={[styles.statBox, { backgroundColor: colors.cardAlt, borderWidth: 1, borderColor: colors.border }]}>
+            <Text style={[styles.statVal, { color: colors.text }]}>{stats.total}</Text>
+            <Text style={[styles.statLbl, { color: colors.textMuted }]}>Toplam Kelime</Text>
           </View>
-          <View style={[styles.statBox, { backgroundColor: '#dcfce7' }]}>
-            <Text style={[styles.statVal, { color: '#15803d' }]}>{stats.mastered}</Text>
-            <Text style={styles.statLbl}>Öğrenilen</Text>
+          <View style={[styles.statBox, { backgroundColor: isDark ? '#052e16' : '#dcfce7' }]}>
+            <Text style={[styles.statVal, { color: isDark ? '#4ade80' : '#15803d' }]}>{stats.mastered}</Text>
+            <Text style={[styles.statLbl, { color: isDark ? '#86efac' : '#166534' }]}>Öğrenilen</Text>
           </View>
-          <View style={[styles.statBox, { backgroundColor: '#fef3c7' }]}>
-            <Text style={[styles.statVal, { color: '#b45309' }]}>{stats.learning}</Text>
-            <Text style={styles.statLbl}>Öğreniliyor</Text>
+          <View style={[styles.statBox, { backgroundColor: isDark ? '#451a03' : '#fef3c7' }]}>
+            <Text style={[styles.statVal, { color: isDark ? '#fcd34d' : '#b45309' }]}>{stats.learning}</Text>
+            <Text style={[styles.statLbl, { color: isDark ? '#fde68a' : '#92400e' }]}>Öğreniliyor</Text>
           </View>
-          <View style={[styles.statBox, { backgroundColor: '#dbeafe' }]}>
-            <Text style={[styles.statVal, { color: '#1d4ed8' }]}>%{stats.accuracy}</Text>
-            <Text style={styles.statLbl}>Başarı Oranı</Text>
+          <View style={[styles.statBox, { backgroundColor: isDark ? '#1e3a8a' : '#dbeafe' }]}>
+            <Text style={[styles.statVal, { color: isDark ? '#93c5fd' : '#1d4ed8' }]}>%{stats.accuracy}</Text>
+            <Text style={[styles.statLbl, { color: isDark ? '#bfdbfe' : '#1e40af' }]}>Başarı Oranı</Text>
           </View>
         </View>
-        <TouchableOpacity style={styles.resetBtn} onPress={handleResetProgress}>
-          <Ionicons name="refresh-outline" size={16} color="#dc2626" />
-          <Text style={styles.resetText}>Çalışma İlerlemesini Sıfırla</Text>
+        <TouchableOpacity
+          style={[styles.resetBtn, isDark && { backgroundColor: '#450a0a', borderColor: '#991b1b' }]}
+          onPress={handleResetProgress}
+        >
+          <Ionicons name="refresh-outline" size={16} color={isDark ? '#fca5a5' : '#dc2626'} />
+          <Text style={[styles.resetText, isDark && { color: '#fca5a5' }]}>Çalışma İlerlemesini Sıfırla</Text>
         </TouchableOpacity>
       </View>
 
@@ -285,30 +407,36 @@ export default function AyarlarScreen() {
         <View style={styles.historyHeaderRow}>
           <Text style={[styles.cardTitle, { color: colors.text }]}>Test Geçmişi</Text>
           {testSessions.length > 0 && (
-            <TouchableOpacity style={styles.historyClearBtn} onPress={handleClearTestHistory}>
-              <Ionicons name="trash-outline" size={14} color="#dc2626" />
-              <Text style={styles.historyClearText}>Sıfırla</Text>
+            <TouchableOpacity
+              style={[styles.historyClearBtn, isDark && { backgroundColor: '#450a0a', borderColor: '#991b1b' }]}
+              onPress={handleClearTestHistory}
+            >
+              <Ionicons name="trash-outline" size={14} color={isDark ? '#fca5a5' : '#dc2626'} />
+              <Text style={[styles.historyClearText, isDark && { color: '#fca5a5' }]}>Sıfırla</Text>
             </TouchableOpacity>
           )}
         </View>
         {testSessions.length === 0 ? (
-          <Text style={styles.cardDesc}>Henüz tamamlanmış bir test kaydı yok.</Text>
+          <Text style={[styles.cardDesc, { color: colors.textMuted }]}>Henüz tamamlanmış bir test kaydı yok.</Text>
         ) : (
           <View style={styles.historyList}>
             {testSessions.map((s, idx) => {
               const pct = s.toplamSoru > 0 ? Math.round((s.dogruSayisi / s.toplamSoru) * 100) : 0;
               return (
-                <View key={s.id ?? idx} style={styles.historyItem}>
+                <View
+                  key={s.id ?? idx}
+                  style={[styles.historyItem, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}
+                >
                   <View style={styles.historyLeft}>
-                    <Text style={styles.historyDate}>{formatSessionDate(s.tarih)}</Text>
-                    <Text style={styles.historyDir}>
-                      {s.yon === 'en-tr' ? 'İngilizce → Türkçe' : 'Türkçe → İngilizce'} • {s.toplamSoru} soru
+                    <Text style={[styles.historyDate, { color: colors.text }]}>{formatSessionDate(s.tarih)}</Text>
+                    <Text style={[styles.historyDir, { color: colors.textMuted }]}>
+                      {s.yon === 'en-tr' ? `${language.name} → Türkçe` : `Türkçe → ${language.name}`} • {s.toplamSoru} soru
                     </Text>
                   </View>
                   <View style={styles.historyBadges}>
-                    <Text style={styles.historyOk}>D:{s.dogruSayisi}</Text>
-                    <Text style={styles.historyErr}>Y:{s.yanlisSayisi}</Text>
-                    <Text style={styles.historyPct}>%{pct}</Text>
+                    <Text style={[styles.historyOk, isDark && { backgroundColor: '#052e16', color: '#4ade80' }]}>D:{s.dogruSayisi}</Text>
+                    <Text style={[styles.historyErr, isDark && { backgroundColor: '#450a0a', color: '#fca5a5' }]}>Y:{s.yanlisSayisi}</Text>
+                    <Text style={[styles.historyPct, isDark && { backgroundColor: '#1e3a8a', color: '#93c5fd' }]}>%{pct}</Text>
                   </View>
                 </View>
               );
@@ -324,7 +452,7 @@ export default function AyarlarScreen() {
           Varsayılan olarak ücretsiz online sözlük + çeviri servisi anahtarsız çalışır. İsterseniz kendi Google Gemini veya OpenAI API anahtarınızı girerek yapay zeka destekli cümleler ve ezber ipuçları alabilirsiniz.
         </Text>
 
-        <Text style={styles.label}>Sağlayıcı Seçimi</Text>
+        <Text style={[styles.label, { color: colors.textSub }]}>Sağlayıcı Seçimi</Text>
         <View style={styles.providerRow}>
           {(
             [
@@ -335,11 +463,19 @@ export default function AyarlarScreen() {
           ).map((p) => (
             <TouchableOpacity
               key={p.key}
-              style={[styles.providerChip, provider === p.key && styles.providerChipActive]}
+              style={[
+                styles.providerChip,
+                { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                provider === p.key && styles.providerChipActive,
+              ]}
               onPress={() => handleProviderChange(p.key)}
             >
               <Text
-                style={[styles.providerChipText, provider === p.key && styles.providerChipTextActive]}
+                style={[
+                  styles.providerChipText,
+                  { color: colors.textSub },
+                  provider === p.key && styles.providerChipTextActive,
+                ]}
               >
                 {p.label}
               </Text>
@@ -349,69 +485,81 @@ export default function AyarlarScreen() {
 
         {provider !== 'free' && (
           <>
-            <Text style={styles.label}>
+            <Text style={[styles.label, { color: colors.textSub }]}>
               {provider === 'gemini' ? 'Google Gemini API Anahtarı' : 'OpenAI API Anahtarı'}
             </Text>
-            <View style={styles.keyInputRow}>
+            <View style={[styles.keyInputRow, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
               <TextInput
-                style={styles.keyInput}
+                style={[styles.keyInput, { color: colors.text }]}
                 placeholder={provider === 'gemini' ? 'AIza...' : 'sk-...'}
+                placeholderTextColor={colors.textMuted}
                 secureTextEntry={!showKey}
                 autoCapitalize="none"
                 value={apiKey}
                 onChangeText={setApiKey}
               />
               <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowKey((v) => !v)}>
-                <Ionicons name={showKey ? 'eye-off-outline' : 'eye-outline'} size={20} color="#475569" />
+                <Ionicons name={showKey ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.textSub} />
               </TouchableOpacity>
             </View>
 
             <View style={styles.modelHeaderRow}>
-              <Text style={styles.label}>Aktif Model Seçimi</Text>
+              <Text style={[styles.label, { color: colors.textSub }]}>Aktif Model Seçimi</Text>
               <TouchableOpacity
-                style={styles.fetchModelsBtn}
+                style={[styles.fetchModelsBtn, isDark && { backgroundColor: '#1e3a8a', borderColor: '#3b82f6' }]}
                 onPress={() => loadModels(provider, apiKey, selectedModel)}
                 disabled={loadingModels}
               >
                 {loadingModels ? (
-                  <ActivityIndicator size="small" color="#1d4ed8" />
+                  <ActivityIndicator size="small" color={isDark ? '#93c5fd' : '#1d4ed8'} />
                 ) : (
-                  <Ionicons name="refresh-outline" size={15} color="#1d4ed8" />
+                  <Ionicons name="refresh-outline" size={15} color={isDark ? '#93c5fd' : '#1d4ed8'} />
                 )}
-                <Text style={styles.fetchModelsBtnText}>
+                <Text style={[styles.fetchModelsBtnText, isDark && { color: '#93c5fd' }]}>
                   {loadingModels ? 'Listeleniyor...' : 'Modelleri Listele'}
                 </Text>
               </TouchableOpacity>
             </View>
 
-            <View style={styles.selectedModelBadge}>
-              <Ionicons name="hardware-chip-outline" size={16} color="#1d4ed8" />
-              <Text style={styles.selectedModelText} numberOfLines={1}>
+            <View style={[styles.selectedModelBadge, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}>
+              <Ionicons name="hardware-chip-outline" size={16} color={isDark ? '#60a5fa' : '#1d4ed8'} />
+              <Text style={[styles.selectedModelText, { color: colors.text }]} numberOfLines={1}>
                 Seçili: {selectedModel || getDefaultModelForProvider(provider)}
               </Text>
             </View>
 
-            {!!modelsError && <Text style={styles.modelErrorText}>{modelsError}</Text>}
+            {!!modelsError && <Text style={[styles.modelErrorText, isDark && { color: '#fca5a5' }]}>{modelsError}</Text>}
 
             {availableModels.length > 0 && (
-              <ScrollView style={styles.modelListBox} nestedScrollEnabled>
+              <ScrollView
+                style={[styles.modelListBox, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}
+                nestedScrollEnabled
+              >
                 {availableModels.map((m) => {
                   const isActive = selectedModel === m.id;
                   return (
                     <TouchableOpacity
                       key={m.id}
-                      style={[styles.modelItem, isActive && styles.modelItemActive]}
+                      style={[
+                        styles.modelItem,
+                        { borderBottomColor: colors.border },
+                        isActive && (isDark ? { backgroundColor: '#1e3a8a' } : styles.modelItemActive),
+                      ]}
                       onPress={() => setSelectedModel(m.id)}
                     >
                       <View style={styles.modelItemInfo}>
                         <Text
-                          style={[styles.modelItemTitle, isActive && styles.modelItemTitleActive]}
+                          style={[
+                            styles.modelItemTitle,
+                            { color: colors.text },
+                            isActive && (isDark ? { color: '#93c5fd', fontWeight: '700' } : styles.modelItemTitleActive),
+                          ]}
                           numberOfLines={1}
                         >
                           {m.displayName}
                         </Text>
                         {m.displayName !== m.id && (
-                          <Text style={styles.modelItemId} numberOfLines={1}>
+                          <Text style={[styles.modelItemId, { color: colors.textMuted }]} numberOfLines={1}>
                             {m.id}
                           </Text>
                         )}
@@ -419,7 +567,7 @@ export default function AyarlarScreen() {
                       <Ionicons
                         name={isActive ? 'checkmark-circle' : 'ellipse-outline'}
                         size={20}
-                        color={isActive ? '#2563eb' : '#94a3b8'}
+                        color={isActive ? (isDark ? '#60a5fa' : '#2563eb') : colors.textMuted}
                       />
                     </TouchableOpacity>
                   );
@@ -429,7 +577,7 @@ export default function AyarlarScreen() {
           </>
         )}
 
-        <Text style={styles.label}>Okuyucu Çeviri Servisi</Text>
+        <Text style={[styles.label, { color: colors.textSub }]}>Okuyucu Çeviri Servisi</Text>
         <View style={styles.providerRow}>
           {(
             [
@@ -441,6 +589,7 @@ export default function AyarlarScreen() {
               key={m.key}
               style={[
                 styles.providerChip,
+                { backgroundColor: colors.cardAlt, borderColor: colors.border },
                 readerTranslateMode === m.key && styles.providerChipActive,
               ]}
               onPress={async () => {
@@ -451,6 +600,7 @@ export default function AyarlarScreen() {
               <Text
                 style={[
                   styles.providerChipText,
+                  { color: colors.textSub },
                   readerTranslateMode === m.key && styles.providerChipTextActive,
                 ]}
               >
@@ -460,7 +610,7 @@ export default function AyarlarScreen() {
           ))}
         </View>
 
-        <Text style={styles.label}>Okuyucu Görünüm Modu</Text>
+        <Text style={[styles.label, { color: colors.textSub }]}>Okuyucu Görünüm Modu</Text>
         <View style={styles.providerRow}>
           {(
             [
@@ -472,6 +622,7 @@ export default function AyarlarScreen() {
               key={v.key}
               style={[
                 styles.providerChip,
+                { backgroundColor: colors.cardAlt, borderColor: colors.border },
                 readerViewMode === v.key && styles.providerChipActive,
               ]}
               onPress={async () => {
@@ -482,6 +633,7 @@ export default function AyarlarScreen() {
               <Text
                 style={[
                   styles.providerChipText,
+                  { color: colors.textSub },
                   readerViewMode === v.key && styles.providerChipTextActive,
                 ]}
               >

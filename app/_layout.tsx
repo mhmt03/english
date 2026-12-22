@@ -6,6 +6,7 @@ import 'react-native-reanimated';
 import { useEffect } from 'react';
 import { initDB } from '../database/db'; // Veritabanı fonksiyonlarını içe aktarıyoruz
 import { AppThemeProvider, useAppTheme } from '@/contexts/ThemeContext';
+import { AppLanguageProvider } from '@/contexts/LanguageContext';
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -37,7 +38,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AppThemeProvider>
-        <RootLayoutContent />
+        <AppLanguageProvider>
+          <RootLayoutContent />
+        </AppLanguageProvider>
       </AppThemeProvider>
     </SafeAreaProvider>
   );

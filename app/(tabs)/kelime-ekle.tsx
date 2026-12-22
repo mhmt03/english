@@ -3,20 +3,24 @@ import { View, Text, FlatList, StyleSheet, Alert, Modal, ScrollView, TouchableOp
 import { useEffect } from 'react';
 import Checkbox from 'expo-checkbox';
 import { useFocusEffect } from 'expo-router';
-import { getWords, insertWord, updateWord, deleteWord, toggleListemdeMi, setWordMasteryLevel } from '@/database/db';
+import { getWords, insertWord, updateWord, deleteWord, toggleListemdeMi, setWordMasteryLevel, setWordsMasteryLevel } from '@/database/db';
 import { WordType } from '@/types';
 import CustomButton from '@/components/CustomButton';
 import CustomTextInput from '@/components/CustomTextInput';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/contexts/ThemeContext';
+import { useAppLanguage } from '@/contexts/LanguageContext';
 
 export default function KelimeEkleScreen() {
-    const { colors } = useAppTheme();
+    const { colors, isDark } = useAppTheme();
+    const { language } = useAppLanguage();
     const [words, setWords] = useState<WordType[]>([]);
     const [filteredWords, setFilteredWords] = useState<WordType[]>([]);
     const [searchText, setSearchText] = useState('');
     const [orderBy, setOrderBy] = useState<'sirayla' | 'alfabetik'>('sirayla');
-    const [masteryFilter, setMasteryFilter] = useState<'tumu' | 'ogrenilmemis' | 'ogrenilen'>('tumu');
+    const [masteryFilter, setMasteryFilter] = useState<'tumu' | 'listemdekiler' | 'ogrenilmemis' | 'ogrenilen'>('tumu');
+    const [bulkMode, setBulkMode] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<number[]>([]);
     // Modal görünürlük state'i
     const [modalVisible, setModalVisible] = useState(false);
     // Düzenleme mi yoksa Ekleme mi yapıyoruz (id varsa düzenleme)
@@ -28,9 +32,11 @@ export default function KelimeEkleScreen() {
     const [turkceKarsiligi, setTurkceKarsiligi] = useState('');
     const [ornekCumleTurkcesi, setOrnekCumleTurkcesi] = useState('');
 
-    const applyFilters = useCallback((list: WordType[], searchVal: string, mFilter: 'tumu' | 'ogrenilmemis' | 'ogrenilen') => {
+    const applyFilters = useCallback((list: WordType[], searchVal: string, mFilter: 'tumu' | 'listemdekiler' | 'ogrenilmemis' | 'ogrenilen') => {
         let next = list;
-        if (mFilter === 'ogrenilmemis') {
+        if (mFilter === 'listemdekiler') {
+            next = next.filter(w => w.listemdeMi);
+        } else if (mFilter === 'ogrenilmemis') {
             next = next.filter(w => (w.ustalikSeviyesi ?? 0) < 3);
         } else if (mFilter === 'ogrenilen') {
             next = next.filter(w => (w.ustalikSeviyesi ?? 0) >= 3);
@@ -172,16 +178,75 @@ export default function KelimeEkleScreen() {
 
     const getMasteryMeta = (lvl?: number) => {
         const v = lvl ?? 0;
-        if (v >= 3) return { label: 'Öğrenildi', bg: '#dcfce7', color: '#15803d', border: '#86efac' };
-        if (v > 0) return { label: 'Öğreniliyor', bg: '#fef3c7', color: '#b45309', border: '#fcd34d' };
-        return { label: 'Öğrenilmedi', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+        if (v >= 3) {
+            return isDark
+                ? { label: 'Öğrenildi', bg: '#052e16', color: '#4ade80', border: '#166534' }
+                : { label: 'Öğrenildi', bg: '#dcfce7', color: '#15803d', border: '#86efac' };
+        }
+        if (v > 0) {
+            return isDark
+                ? { label: 'Öğreniliyor', bg: '#451a03', color: '#fcd34d', border: '#b45309' }
+                : { label: 'Öğreniliyor', bg: '#fef3c7', color: '#b45309', border: '#fcd34d' };
+        }
+        return isDark
+            ? { label: 'Öğrenilmedi', bg: '#1e293b', color: '#cbd5e1', border: '#475569' }
+            : { label: 'Öğrenilmedi', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+    };
+
+    const toggleSelectWord = (id?: number) => {
+        if (!id) return;
+        setSelectedIds((prev) =>
+            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+        );
+    };
+
+    const handleSelectAllFiltered = () => {
+        const ids = filteredWords.map((w) => w.id).filter((id): id is number => typeof id === 'number');
+        if (selectedIds.length === ids.length && ids.length > 0) {
+            setSelectedIds([]);
+        } else {
+            setSelectedIds(ids);
+        }
+    };
+
+    const handleBulkMarkUnlearned = async () => {
+        if (selectedIds.length === 0) return;
+        await setWordsMasteryLevel(selectedIds, 0);
+        const nextWords = words.map((w) =>
+            w.id && selectedIds.includes(w.id) ? { ...w, ustalikSeviyesi: 0 } : w
+        );
+        setWords(nextWords);
+        applyFilters(nextWords, searchText, masteryFilter);
+        setSelectedIds([]);
+        setBulkMode(false);
+        Alert.alert('Güncellendi', `${selectedIds.length} kelime öğrenilmemiş olarak işaretlendi.`);
     };
 
     const renderItem = ({ item }: { item: WordType }) => {
         const meta = getMasteryMeta(item.ustalikSeviyesi);
+        const isSelected = item.id ? selectedIds.includes(item.id) : false;
         return (
-            <View style={[styles.listItem, { backgroundColor: colors.card }]}>
-                <Text style={styles.wordId}>{item.id}</Text>
+            <TouchableOpacity
+                activeOpacity={bulkMode ? 0.7 : 1}
+                onPress={() => {
+                    if (bulkMode) toggleSelectWord(item.id);
+                }}
+                style={[
+                    styles.listItem,
+                    { backgroundColor: colors.card },
+                    bulkMode && isSelected && { borderWidth: 1.5, borderColor: '#2563eb' },
+                ]}
+            >
+                {bulkMode ? (
+                    <Checkbox
+                        value={isSelected}
+                        onValueChange={() => toggleSelectWord(item.id)}
+                        color={isSelected ? '#2563eb' : undefined}
+                        style={{ marginRight: 10 }}
+                    />
+                ) : (
+                    <Text style={[styles.wordId, isDark && { color: '#c084fc' }]}>{item.id}</Text>
+                )}
                 <View style={styles.listTextContainer}>
                     <Text style={[styles.wordTitle, { color: colors.text }]}>{item.ingilizceKelime}</Text>
                     <Text style={[styles.wordSubtitle, { color: colors.textMuted }]}>{item.turkceKarsiligi}</Text>
@@ -199,21 +264,23 @@ export default function KelimeEkleScreen() {
                         </Text>
                     </TouchableOpacity>
                 </View>
-                <View style={styles.listButtonsContainer}>
-                    <TouchableOpacity style={[styles.iconButton, { backgroundColor: '#f39c12' }]} onPress={() => handleOpenEditModal(item)}>
-                        <Ionicons name="pencil" size={20} color="white" />
-                    </TouchableOpacity>
-                    <TouchableOpacity style={[styles.iconButton, { backgroundColor: '#e74c3c' }]} onPress={() => handleDeleteWord(item.id)}>
-                        <Ionicons name="trash" size={20} color="white" />
-                    </TouchableOpacity>
-                    <Checkbox
-                        value={item.listemdeMi}
-                        onValueChange={val => handleToggleListemdeMi(item.id, val)}
-                        color={item.listemdeMi ? '#27ae60' : undefined}
-                        style={{ marginLeft: 8, marginRight: 2 }}
-                    />
-                </View>
-            </View>
+                {!bulkMode && (
+                    <View style={styles.listButtonsContainer}>
+                        <TouchableOpacity style={[styles.iconButton, { backgroundColor: '#f39c12' }]} onPress={() => handleOpenEditModal(item)}>
+                            <Ionicons name="pencil" size={20} color="white" />
+                        </TouchableOpacity>
+                        <TouchableOpacity style={[styles.iconButton, { backgroundColor: '#e74c3c' }]} onPress={() => handleDeleteWord(item.id)}>
+                            <Ionicons name="trash" size={20} color="white" />
+                        </TouchableOpacity>
+                        <Checkbox
+                            value={item.listemdeMi}
+                            onValueChange={val => handleToggleListemdeMi(item.id, val)}
+                            color={item.listemdeMi ? '#27ae60' : undefined}
+                            style={{ marginLeft: 8, marginRight: 2 }}
+                        />
+                    </View>
+                )}
+            </TouchableOpacity>
         );
     };
 
@@ -245,25 +312,83 @@ export default function KelimeEkleScreen() {
                     {(
                         [
                             { key: 'tumu', label: 'Tümü' },
+                            { key: 'listemdekiler', label: 'Listemdekiler' },
                             { key: 'ogrenilmemis', label: 'Öğrenilmemiş' },
                             { key: 'ogrenilen', label: 'Öğrenildi' },
-                        ] as { key: 'tumu' | 'ogrenilmemis' | 'ogrenilen'; label: string }[]
+                        ] as { key: 'tumu' | 'listemdekiler' | 'ogrenilmemis' | 'ogrenilen'; label: string }[]
                     ).map((f) => (
                         <TouchableOpacity
                             key={f.key}
-                            style={[styles.filterChip, masteryFilter === f.key && styles.filterChipActive]}
+                            style={[
+                                styles.filterChip,
+                                { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                                masteryFilter === f.key && styles.filterChipActive,
+                            ]}
                             onPress={() => {
                                 setMasteryFilter(f.key);
                                 applyFilters(words, searchText, f.key);
                             }}
                         >
-                            <Text style={[styles.filterChipText, masteryFilter === f.key && styles.filterChipTextActive]}>
+                            <Text
+                                style={[
+                                    styles.filterChipText,
+                                    { color: colors.textSub },
+                                    masteryFilter === f.key && styles.filterChipTextActive,
+                                ]}
+                            >
                                 {f.label}
                             </Text>
                         </TouchableOpacity>
                     ))}
                 </View>
-                <CustomButton title="Yeni Kelime Ekle" variant="success" onPress={handleOpenAddModal} />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                        <CustomButton title="Yeni Kelime Ekle" variant="success" onPress={handleOpenAddModal} />
+                    </View>
+                    <TouchableOpacity
+                        style={[
+                            styles.bulkToggleBtn,
+                            { backgroundColor: colors.cardAlt, borderColor: colors.border },
+                            bulkMode && { backgroundColor: '#2563eb', borderColor: '#2563eb' },
+                        ]}
+                        onPress={() => {
+                            setBulkMode((v) => !v);
+                            setSelectedIds([]);
+                        }}
+                    >
+                        <Ionicons
+                            name={bulkMode ? 'close-circle-outline' : 'checkbox-outline'}
+                            size={18}
+                            color={bulkMode ? '#fff' : colors.textSub}
+                        />
+                        <Text style={[styles.bulkToggleText, { color: bulkMode ? '#fff' : colors.textSub }]}>
+                            {bulkMode ? 'İptal' : 'Toplu Seç'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+                {bulkMode && (
+                    <View style={[styles.bulkActionBar, { backgroundColor: colors.cardAlt, borderColor: colors.border }]}>
+                        <TouchableOpacity onPress={handleSelectAllFiltered}>
+                            <Text style={[styles.bulkSelectAllText, { color: isDark ? '#60a5fa' : '#2563eb' }]}>
+                                {selectedIds.length === filteredWords.length && filteredWords.length > 0
+                                    ? 'Seçimi Temizle'
+                                    : 'Tümünü Seç'}
+                            </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[
+                                styles.bulkApplyBtn,
+                                selectedIds.length === 0 && { opacity: 0.45 },
+                            ]}
+                            disabled={selectedIds.length === 0}
+                            onPress={handleBulkMarkUnlearned}
+                        >
+                            <Text style={styles.bulkApplyText}>
+                                Seçili Olanları Öğrenilmemiş Yap ({selectedIds.length})
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
             </View>
 
             {/* Ana Liste */}
@@ -272,28 +397,30 @@ export default function KelimeEkleScreen() {
                 keyExtractor={(item, index) => item.id ? item.id.toString() : index.toString()}
                 renderItem={renderItem}
                 contentContainerStyle={{ padding: 16 }}
-                ListEmptyComponent={<Text style={{ textAlign: 'center', marginTop: 20 }}>Henüz eklenmiş kelime yok.</Text>}
+                ListEmptyComponent={<Text style={{ textAlign: 'center', marginTop: 20, color: colors.textMuted }}>Henüz eklenmiş kelime yok.</Text>}
                 showsVerticalScrollIndicator={true}
                 style={Platform.OS === 'web' ? ({ scrollbarWidth: 'thick' } as any) : undefined}
             />
 
             {/* Kayıt / Düzenleme Ekranı (Modal) */}
             <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setModalVisible(false)}>
-                <View style={styles.modalContainer}>
-                    <Text style={styles.modalTitle}>{editingWord ? 'Kelime Düzenle' : 'Yeni Kelime Ekle'}</Text>
+                <View style={[styles.modalContainer, { backgroundColor: colors.bg }]}>
+                    <Text style={[styles.modalTitle, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border }]}>
+                        {editingWord ? 'Kelime Düzenle' : 'Yeni Kelime Ekle'}
+                    </Text>
 
                     <ScrollView contentContainerStyle={styles.modalScroll}>
                         <CustomTextInput
-                            label="İngilizce Kelime *"
+                            label={`${language.name} Kelime *`}
                             value={ingilizceKelime}
                             onChangeText={setIngilizceKelime}
-                            placeholder="Apple"
+                            placeholder="Örn: Apple / Hola"
                         />
                         <CustomTextInput
-                            label="İngilizce Örnek Cümle"
+                            label={`${language.name} Örnek Cümle`}
                             value={ingilizceOrnekCumle}
                             onChangeText={setIngilizceOrnekCumle}
-                            placeholder="I eat an apple."
+                            placeholder="Örnek cümle..."
                             multiline
                         />
                         <CustomTextInput
@@ -430,5 +557,44 @@ const styles = StyleSheet.create({
     masteryChipText: {
         fontSize: 11,
         fontWeight: '700',
+    },
+    bulkToggleBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 14,
+        borderRadius: 8,
+        borderWidth: 1,
+        justifyContent: 'center',
+    },
+    bulkToggleText: {
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    bulkActionBar: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginTop: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 10,
+        borderWidth: 1,
+        gap: 10,
+    },
+    bulkSelectAllText: {
+        fontSize: 12,
+        fontWeight: '700',
+    },
+    bulkApplyBtn: {
+        backgroundColor: '#f59e0b',
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 8,
+    },
+    bulkApplyText: {
+        color: '#fff',
+        fontSize: 12,
+        fontWeight: '800',
     },
 });

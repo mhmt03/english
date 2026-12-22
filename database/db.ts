@@ -228,7 +228,11 @@ export const toggleListemdeMi = async (id: number, listemdeMi: boolean) => {
     }
 };
 
-export const recordWordReview = async (id: number, known: boolean) => {
+export const recordWordReview = async (
+    id: number,
+    known: boolean,
+    markLearnedImmediately = false
+) => {
     const row = await db.getFirstAsync<any>(
         "SELECT ustalikSeviyesi, dogruSayisi, yanlisSayisi, listemdeMi FROM words WHERE id = ?",
         [id]
@@ -237,7 +241,11 @@ export const recordWordReview = async (id: number, known: boolean) => {
     const curDogru = Number(row?.dogruSayisi ?? 0);
     const curYanlis = Number(row?.yanlisSayisi ?? 0);
 
-    const nextLevel = known ? Math.min(3, curLevel + 1) : Math.max(0, curLevel - 1);
+    const nextLevel = known
+        ? markLearnedImmediately
+            ? 3
+            : Math.min(3, curLevel + 1)
+        : Math.max(0, curLevel - 1);
     const nextDogru = known ? curDogru + 1 : curDogru;
     const nextYanlis = known ? curYanlis : curYanlis + 1;
     const nextListemdeMi = known ? (nextLevel >= 3 ? 0 : row?.listemdeMi ?? 0) : 1;
@@ -276,6 +284,17 @@ export const setWordMasteryLevel = async (id: number, ustalikSeviyesi: number) =
         [clamped, now, id]
     );
     return clamped;
+};
+
+export const setWordsMasteryLevel = async (ids: number[], ustalikSeviyesi: number) => {
+    if (ids.length === 0) return;
+    const clamped = Math.max(0, Math.min(3, Math.round(ustalikSeviyesi)));
+    const now = new Date().toISOString();
+    const placeholders = ids.map(() => '?').join(',');
+    await db.runAsync(
+        `UPDATE words SET ustalikSeviyesi = ?, sonTekrarTarihi = ? WHERE id IN (${placeholders})`,
+        [clamped, now, ...ids]
+    );
 };
 
 export const insertTestSession = async (session: TestSessionType): Promise<number> => {
